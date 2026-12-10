@@ -26,6 +26,7 @@ import os
 import re
 import sys
 import urllib.request
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -211,61 +212,193 @@ def check_block(height: int, msg: bytes) -> tuple[bool | None, int | None, list[
     return all(verdicts), min(times), notes
 
 
-# ---------------------------------------------------------------- commands
+# ---------------------------------------------------------------- engine API (used by the CLI and the desktop app)
 
-def _receipt_paths(receipt: Path) -> tuple[Path, Path]:
+class StampError(Exception):
+    """A stamp could not be made; the message is safe to show to a user."""
+
+
+@dataclass
+class StampResult:
+    receipt: Path
+    proof: Path
+    label: str
+    target: Path
+    file_count: int
+    total_bytes: int
+    accepted: list[str]
+    created_utc: str
+
+
+@dataclass
+class CheckResult:
+    receipt: Path
+    label: str = ""
+    target: str = ""
+    status: str = "pending"  # confirmed | pending | unreachable | changed | tampered | bad_block
+    proof_matches: bool = True
+    files_found: bool = False
+    diff: dict | None = None
+    upgraded_now: bool = False
+    block_height: int | None = None
+    block_time: int | None = None
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def block_time_text(self) -> str:
+        if self.block_time is None:
+            return ""
+        return dt.datetime.fromtimestamp(self.block_time, dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def receipt_paths(receipt: Path) -> tuple[Path, Path]:
+    receipt = Path(receipt)
     if receipt.name.endswith(PROOF_SUFFIX):
         receipt = receipt.with_name(receipt.name[: -len(".ots")])
     return receipt, receipt.with_name(receipt.name + ".ots")
 
 
-def cmd_stamp(args) -> int:
-    target = Path(args.path).resolve()
+def stamp_path(target: Path, label: str = "", out_dir: Path | None = None,
+               calendars: list[str] | None = None, progress=lambda msg: None) -> StampResult:
+    target = Path(target).resolve()
     if not target.exists():
-        print(f"Not found: {target}", file=sys.stderr)
-        return 2
+        raise StampError(f"Not found: {target}")
     now = dt.datetime.now(dt.timezone.utc)
-    print(f"Hashing {target} ...")
+    progress(f"Hashing {target.name} ...")
     files = scan(target)
     if not files:
-        print("Nothing to stamp (no files).", file=sys.stderr)
-        return 2
-    manifest = build_manifest(target, args.label or "", files, now)
-    out_dir = Path(args.out).resolve() if args.out else target.parent
+        raise StampError("Nothing to stamp: the folder has no files.")
+    manifest = build_manifest(target, label, files, now)
+    out_dir = Path(out_dir).resolve() if out_dir else target.parent
     out_dir.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^A-Za-z0-9._-]+", "_", target.stem if target.is_file() else target.name).strip("_") or "item"
     receipt = out_dir / f"{safe}__{now.strftime('%Y%m%d-%H%M%S')}{RECEIPT_SUFFIX}"
     proof = receipt.with_name(receipt.name + ".ots")
-
-    print(f"Sending a 32-byte fingerprint to {len(args.calendar)} timestamp calendars (no audio is uploaded) ...")
-    dtf, accepted = stamp_digest(hashlib.sha256(manifest).digest(), args.calendar)
+    calendars = list(calendars or DEFAULT_CALENDARS)
+    progress(f"Sending a 32-byte fingerprint to {len(calendars)} timestamp calendars (no audio is uploaded) ...")
+    dtf, accepted = stamp_digest(hashlib.sha256(manifest).digest(), calendars)
     if not accepted:
-        print("No calendar accepted the stamp. Check the internet connection and try again.", file=sys.stderr)
-        return 1
+        raise StampError("No timestamp calendar answered. Check the internet connection and try again.")
     receipt.write_bytes(manifest)
     save_proof(dtf, proof)
-    total = sum(f["bytes"] for f in files)
-    print(f"\nStamped {len(files)} file(s), {total:,} bytes.")
-    print(f"  Receipt: {receipt}")
-    print(f"  Proof:   {proof}")
-    print(f"  Accepted by {len(accepted)} calendar(s).")
+    return StampResult(receipt, proof, label, target, len(files), sum(f["bytes"] for f in files),
+                       accepted, now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
+def upgrade_receipt(receipt: Path) -> bool | None:
+    """True = confirmation fetched now, False = not yet, None = already confirmed."""
+    _, proof = receipt_paths(receipt)
+    dtf = load_proof(proof)
+    if bitcoin_attestations(dtf.timestamp):
+        return None
+    if upgrade_stamp(dtf.timestamp):
+        save_proof(dtf, proof)
+        return True
+    return False
+
+
+def check_receipt(receipt: Path, path: Path | None = None, upgrade: bool = True) -> CheckResult:
+    receipt, proof = receipt_paths(receipt)
+    for p in (receipt, proof):
+        if not p.exists():
+            raise StampError(f"Not found: {p}")
+    data = receipt.read_bytes()
+    dtf = load_proof(proof)
+    manifest = json.loads(data)
+    res = CheckResult(receipt=receipt, label=manifest.get("label", ""), target=manifest.get("target", ""))
+
+    if not isinstance(dtf.file_hash_op, OpSHA256) or dtf.file_digest != hashlib.sha256(data).digest():
+        res.proof_matches, res.status = False, "tampered"
+        return res
+
+    target = Path(path).resolve() if path else receipt.parent / manifest["target"]
+    if target.exists():
+        res.files_found = True
+        res.diff = compare(manifest["files"], scan(target))
+
+    if upgrade and not bitcoin_attestations(dtf.timestamp) and upgrade_stamp(dtf.timestamp):
+        save_proof(dtf, proof)
+        res.upgraded_now = True
+
+    btc = bitcoin_attestations(dtf.timestamp)
+    anchor = "pending"
+    if btc:
+        anchor = "unreachable"
+        res.block_height = min(a.height for _, a in btc)
+        for msg, att in sorted(btc, key=lambda x: x[1].height):
+            verdict, when, notes = check_block(att.height, msg)
+            if verdict is False:
+                anchor, res.block_height, res.notes = "bad_block", att.height, notes
+                break
+            if verdict is True and anchor != "confirmed":
+                anchor, res.block_height, res.block_time, res.notes = "confirmed", att.height, when, notes
+    changed = bool(res.diff and (res.diff["changed"] or res.diff["missing"]))
+    res.status = "bad_block" if anchor == "bad_block" else "changed" if changed else anchor
+    return res
+
+
+def describe_check(res: CheckResult) -> list[str]:
+    """Plain-language lines for a check result (shared by the CLI and the app)."""
+    lines = [f"Receipt: {res.receipt.name}  ({res.label or 'no label'})"]
+    if not res.proof_matches:
+        lines.append("  [FAIL] The proof does not match this receipt. The receipt was edited or the files were mixed up.")
+        return lines
+    lines.append("  [ok]   Proof matches the receipt.")
+    if res.diff is None:
+        lines.append("  [info] Files not found next to the receipt; checked the receipt only. Point at them with --path.")
+    else:
+        d = res.diff
+        if d["changed"] or d["missing"]:
+            lines.append(f"  [DIFF] {len(d['matched'])} file(s) match, {len(d['changed'])} changed, {len(d['missing'])} missing.")
+            lines += [f"           changed: {p}" for p in d["changed"][:20]]
+            lines += [f"           missing: {p}" for p in d["missing"][:20]]
+        else:
+            lines.append(f"  [ok]   All {len(d['matched'])} file(s) match the receipt exactly.")
+        if d["added"]:
+            lines.append(f"  [info] {len(d['added'])} newer file(s) not in this receipt (fine; stamp again to include them).")
+    if res.upgraded_now:
+        lines.append("  [info] Bitcoin confirmation just arrived; proof updated.")
+    if res.status == "bad_block":
+        lines.append(f"  [FAIL] Block {res.block_height} does not match the proof ({'; '.join(res.notes)}).")
+    elif res.block_time is not None:
+        lines.append(f"  [ok]   Anchored in Bitcoin block {res.block_height}, mined {res.block_time_text} ({'; '.join(res.notes)}).")
+        lines.append("")
+        lines.append(f"Proven: these exact files existed no later than {res.block_time_text}.")
+    elif res.block_height is not None:
+        lines.append(f"  [info] Proof points at Bitcoin block {res.block_height}, but no explorer was reachable to check it.")
+    else:
+        lines.append("  [wait] Not in a Bitcoin block yet (normal for the first few hours). Run verify or upgrade later.")
+    return lines
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_stamp(args) -> int:
+    try:
+        r = stamp_path(Path(args.path), args.label or "", Path(args.out) if args.out else None,
+                       args.calendar, progress=print)
+    except StampError as e:
+        print(str(e), file=sys.stderr)
+        return 1 if "calendar" in str(e) else 2
+    print(f"\nStamped {r.file_count} file(s), {r.total_bytes:,} bytes.")
+    print(f"  Receipt: {r.receipt}")
+    print(f"  Proof:   {r.proof}")
+    print(f"  Accepted by {len(r.accepted)} calendar(s).")
     print("\nThe Bitcoin confirmation usually lands within 1-6 hours. Then run:")
-    print(f'  sonicdna upgrade "{receipt}"')
+    print(f'  sonicdna upgrade "{r.receipt}"')
     print("Keep the receipt and the .ots proof together. Together they are your evidence.")
     return 0
 
 
 def cmd_upgrade(args) -> int:
-    receipt, proof = _receipt_paths(Path(args.receipt).resolve())
+    receipt, proof = receipt_paths(Path(args.receipt).resolve())
     if not proof.exists():
         print(f"Proof not found: {proof}", file=sys.stderr)
         return 2
-    dtf = load_proof(proof)
-    if bitcoin_attestations(dtf.timestamp):
+    got = upgrade_receipt(receipt)
+    if got is None:
         print("Already confirmed in Bitcoin. Nothing to do.")
-        return 0
-    if upgrade_stamp(dtf.timestamp):
-        save_proof(dtf, proof)
+    elif got:
         print("Bitcoin confirmation received and saved. Run `sonicdna verify` to check it.")
     else:
         print("Not confirmed yet. Try again later (usually 1-6 hours after stamping).")
@@ -273,66 +406,13 @@ def cmd_upgrade(args) -> int:
 
 
 def cmd_verify(args) -> int:
-    receipt, proof = _receipt_paths(Path(args.receipt).resolve())
-    for p in (receipt, proof):
-        if not p.exists():
-            print(f"Not found: {p}", file=sys.stderr)
-            return 2
-    data = receipt.read_bytes()
-    dtf = load_proof(proof)
-    manifest = json.loads(data)
-    problems = 0
-
-    print(f"Receipt: {receipt.name}  ({manifest.get('label') or 'no label'})")
-    # 1. Proof belongs to this exact receipt
-    if not isinstance(dtf.file_hash_op, OpSHA256) or dtf.file_digest != hashlib.sha256(data).digest():
-        print("  [FAIL] The proof does not match this receipt. The receipt was edited or the files were mixed up.")
-        return 1
-    print("  [ok]   Proof matches the receipt.")
-
-    # 2. Files still match the receipt (if they are available)
-    target = Path(args.path).resolve() if args.path else receipt.parent / manifest["target"]
-    if target.exists():
-        diff = compare(manifest["files"], scan(target))
-        if diff["changed"] or diff["missing"]:
-            problems += 1
-            print(f"  [DIFF] {len(diff['matched'])} file(s) match, {len(diff['changed'])} changed, {len(diff['missing'])} missing.")
-            for p in diff["changed"][:20]:
-                print(f"           changed: {p}")
-            for p in diff["missing"][:20]:
-                print(f"           missing: {p}")
-        else:
-            print(f"  [ok]   All {len(diff['matched'])} file(s) match the receipt exactly.")
-        if diff["added"]:
-            print(f"  [info] {len(diff['added'])} newer file(s) not in this receipt (fine; stamp again to include them).")
-    else:
-        print(f"  [info] Files not found at {target}; checked the receipt only. Use --path to point at them.")
-
-    # 3. Bitcoin anchor
-    if not bitcoin_attestations(dtf.timestamp) and upgrade_stamp(dtf.timestamp):
-        save_proof(dtf, proof)
-        print("  [info] Bitcoin confirmation just arrived; proof updated.")
-    btc = bitcoin_attestations(dtf.timestamp)
-    if not btc:
-        print("  [wait] Not in a Bitcoin block yet (normal for the first few hours). Run verify or upgrade later.")
-        return 1 if problems else 0
-
-    best = None
-    for msg, att in sorted(btc, key=lambda x: x[1].height):
-        verdict, when, notes = check_block(att.height, msg)
-        if verdict is False:
-            print(f"  [FAIL] Block {att.height} does not match the proof ({'; '.join(notes)}).")
-            return 1
-        if verdict is True and best is None:
-            best = (att.height, when, notes)
-    if best is None:
-        print(f"  [info] Proof points at Bitcoin block {btc[0][1].height}, but no explorer was reachable to check it.")
-        return 1 if problems else 0
-    height, when, notes = best
-    stamp_time = dt.datetime.fromtimestamp(when, dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    print(f"  [ok]   Anchored in Bitcoin block {height}, mined {stamp_time} ({'; '.join(notes)}).")
-    print(f"\nProven: these exact files existed no later than {stamp_time}.")
-    return 1 if problems else 0
+    try:
+        res = check_receipt(Path(args.receipt).resolve(), Path(args.path) if args.path else None)
+    except StampError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    print("\n".join(describe_check(res)))
+    return 1 if res.status in ("tampered", "bad_block", "changed") else 0
 
 
 def build_parser() -> argparse.ArgumentParser:

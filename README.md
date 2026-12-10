@@ -9,7 +9,14 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-## Use
+## Desktop app
+Double-click `Sonic DNA.cmd` (or `.venv\Scripts\python sonicdna_app.py`). Drop a file or project
+folder on the window; the receipt + proof are saved next to it. The app remembers your stamps
+(`%APPDATA%\ACAS Tools\Sonic DNA\history.json`, a list of pointers only) and checks for Bitcoin
+confirmations every 30 minutes while open. Packaging (signed installers via CI, like SURFACE) is
+the next step and not done yet.
+
+## Command line
 ```
 sonicdna stamp "C:\Music\My Song" --label "mixdown v3"   # file or whole folder
 sonicdna upgrade "<receipt>.sonicdna.json"               # a few hours later: fetch Bitcoin confirmation

@@ -46,7 +46,9 @@ the proofs still work.
 ## Roadmap
 1. **v0.1 command-line prototype** (this repo): stamp, upgrade, verify. DONE.
 2. **Desktop app:** drag a file or folder in, get the receipt; shows a "pending/confirmed" history list
-   per project; checks for upgrades automatically. Windows + Mac, ACAS signing pipeline.
+   per project; checks for upgrades automatically. PySide6, same shell style as SURFACE.
+   v0.1 runs from source (DONE 2026-12-10). Next: Windows + Mac installers through CI and the
+   ACAS signing pipeline, licensing/update feed only if it becomes paid.
 3. **Plugin (VST3/AU, JUCE):** a "Stamp this bounce" button. Port the logic to C++ (SHA-256 + a small
    .ots writer + HTTPS to the calendars). Python stays the reference implementation and test oracle.
 4. **Optional paid tier later:** a hosted vault for receipts, PDF certificates, team/collaborator
