@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Outbound connections: update feed, licensing, and the product's own network features.
+	     Only enforced under the App Sandbox (not used), declared so the intent is explicit.
+	     Nothing else: no JIT, no unsigned executable memory, no library-validation opt-out. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+</dict>
+</plist>

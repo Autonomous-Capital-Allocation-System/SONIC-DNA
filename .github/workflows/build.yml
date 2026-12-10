@@ -1,0 +1,299 @@
+name: Build Sonic DNA installers
+
+# Same protocol as SURFACE (AGENTS.md there): the org has no Actions minutes for private repos, so a
+# build runs while the repo is temporarily PUBLIC, then it goes private again. Both platforms build
+# from one commit; the release job attaches both installers to a prerelease tagged v<version>.
+#
+# Nuitka compiles our own code (no .py/.pyc, no docstrings; scripts/verify_build_output.py gates it).
+# Signing mirrors SURFACE exactly: every signing step SKIPS with a log line while this repo has no
+# AZURE_* / APPLE_* secrets, producing an unsigned build; adding the secrets turns signing on.
+# No update feed or licensing yet (free beta).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version; must equal VERSION in sonicdna.py"
+        required: true
+      publish:
+        description: "Create/update the v<version> prerelease with both installers"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: resolve
+        shell: bash
+        run: |
+          source_version=$(python3 -c 'import re,pathlib; print(re.search(r"^VERSION = \"([^\"]+)\"", pathlib.Path("sonicdna.py").read_text(), re.M).group(1))')
+          if [ "${{ github.event_name }}" = "push" ]; then requested="${GITHUB_REF_NAME#v}"; else requested="${{ inputs.version }}"; fi
+          if [ "$requested" != "$source_version" ]; then echo "Requested $requested does not match sonicdna.py ($source_version)"; exit 1; fi
+          echo "version=$source_version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    outputs:
+      signed: ${{ steps.signing.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m venv .venv-build
+          .venv-build\Scripts\python -m pip install --upgrade pip
+          .venv-build\Scripts\python -m pip install -r requirements-build.txt
+      - name: Run automated suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .venv-build\Scripts\python -m pytest -q
+      - name: Install Inno Setup 6
+        run: choco install innosetup --yes --no-progress
+      - name: Build app (Nuitka)
+        shell: pwsh
+        env:
+          SONICDNA_BUILD_STAGE: app
+        run: |
+          & scripts\build_windows.bat "${{ needs.version.outputs.version }}" *> sonicdna-windows-build.log
+          if ($LASTEXITCODE -ne 0) { Get-Content sonicdna-windows-build.log -Tail 150; exit $LASTEXITCODE }
+          Get-Content sonicdna-windows-build.log -Tail 20
+      - name: Decide whether Authenticode signing is configured
+        id: signing
+        shell: pwsh
+        env:
+          HAS_AZURE_SIGNING: ${{ secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_SIGNING_ENDPOINT != '' && secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_SIGNING_PROFILE != '' }}
+        run: |
+          "enabled=$env:HAS_AZURE_SIGNING" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          if ($env:HAS_AZURE_SIGNING -eq 'true') { "Authenticode signing: configured" } else { "Authenticode signing: not configured (AZURE_* secrets absent); producing an unsigned build" }
+      - name: List the files to sign (main exe + own extension modules)
+        id: targets
+        if: steps.signing.outputs.enabled == 'true'
+        run: python scripts/ci/sign_targets.py --dist dist/SonicDNA --exe SonicDNA.exe --repo . --github-output files
+      - name: Sign executables before packaging (Azure Artifact Signing)
+        if: steps.signing.outputs.enabled == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files: ${{ steps.targets.outputs.files }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Sonic DNA
+          exclude-environment-credential: false
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: true
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      - name: Verify Authenticode signatures (executables)
+        if: steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        run: scripts\ci\verify_authenticode.ps1 -Files "${{ steps.targets.outputs.files }}"
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        env:
+          SONICDNA_BUILD_STAGE: installer
+        run: |
+          & scripts\build_windows.bat "${{ needs.version.outputs.version }}" *>> sonicdna-windows-build.log
+          if ($LASTEXITCODE -ne 0) { Get-Content sonicdna-windows-build.log -Tail 150; exit $LASTEXITCODE }
+      - name: Sign the installer (Azure Artifact Signing)
+        if: steps.signing.outputs.enabled == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\SonicDNA_Windows_${{ needs.version.outputs.version }}_Setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Sonic DNA Setup
+          exclude-environment-credential: false
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: true
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      - name: Verify Authenticode signature (installer)
+        if: steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        run: scripts\ci\verify_authenticode.ps1 -Files "$env:GITHUB_WORKSPACE\dist\SonicDNA_Windows_${{ needs.version.outputs.version }}_Setup.exe"
+      - name: Verify installer and record SHA-256
+        shell: pwsh
+        run: |
+          $installer = "dist\SonicDNA_Windows_${{ needs.version.outputs.version }}_Setup.exe"
+          if (-not (Test-Path $installer)) { throw "Installer was not created: $installer" }
+          "Authenticode status: $((Get-AuthenticodeSignature $installer).Status)"
+          (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower() + "  " + (Split-Path $installer -Leaf) | Out-File -Encoding ascii "$installer.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SonicDNA-Windows-${{ needs.version.outputs.version }}
+          path: |
+            dist/SonicDNA_Windows_${{ needs.version.outputs.version }}_Setup.exe
+            dist/SonicDNA_Windows_${{ needs.version.outputs.version }}_Setup.exe.sha256
+          retention-days: 14
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-15
+    outputs:
+      signed: ${{ steps.signing.outputs.enabled }}
+    env:
+      MAC_SIGN: scripts/ci/macos_sign.sh
+      ENTITLEMENTS: packaging/macos/SonicDNA.entitlements
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m venv .venv-build
+          .venv-build/bin/python -m pip install --upgrade pip
+          .venv-build/bin/python -m pip install -r requirements-build.txt
+          brew list create-dmg >/dev/null 2>&1 || brew install create-dmg
+      - name: Run automated suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .venv-build/bin/python -m pytest -q
+      - name: Decide whether Developer ID signing is configured
+        id: signing
+        env:
+          HAS_APPLE_SIGNING: ${{ secrets.APPLE_DEVID_APP_P12_BASE64 != '' && secrets.APPLE_P12_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+        run: |
+          echo "enabled=$HAS_APPLE_SIGNING" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_APPLE_SIGNING" = "true" ]; then echo "Developer ID signing: configured"; else echo "Developer ID signing: not configured (APPLE_* secrets absent); producing an unsigned build"; fi
+      - name: Import Developer ID certificate into a temporary keychain
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          APPLE_DEVID_APP_P12_BASE64: ${{ secrets.APPLE_DEVID_APP_P12_BASE64 }}
+          APPLE_DEVID_INSTALLER_P12_BASE64: ${{ secrets.APPLE_DEVID_INSTALLER_P12_BASE64 }}
+          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: bash "$MAC_SIGN" setup
+      - name: Build app (Nuitka)
+        env:
+          SONICDNA_BUILD_STAGE: app
+        run: |
+          if ! bash scripts/build_mac.sh "${{ needs.version.outputs.version }}" > sonicdna-mac-build.log 2>&1; then
+            tail -n 150 sonicdna-mac-build.log; exit 1
+          fi
+          tail -n 20 sonicdna-mac-build.log
+      - name: Fail if any bundled Mach-O needs a newer macOS than we claim, or is not arm64
+        run: |
+          app=dist/SonicDNA_Stage/SonicDNA.app
+          python3 scripts/ci/check_macos_binaries.py "$app" --plist "$app/Contents/Info.plist" --max-minos "$MACOSX_DEPLOYMENT_TARGET" --require-arch arm64 --min-files 20
+      - name: Sign the app inside-out (hardened runtime), notarise and staple
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          bash "$MAC_SIGN" sign-app dist/SonicDNA_Stage/SonicDNA.app "$ENTITLEMENTS"
+          bash "$MAC_SIGN" notarize dist/SonicDNA_Stage/SonicDNA.app
+          bash "$MAC_SIGN" verify-app dist/SonicDNA_Stage/SonicDNA.app
+      - name: Build installer (DMG)
+        env:
+          SONICDNA_BUILD_STAGE: installer
+        run: |
+          if ! bash scripts/build_mac.sh "${{ needs.version.outputs.version }}" >> sonicdna-mac-build.log 2>&1; then
+            tail -n 150 sonicdna-mac-build.log; exit 1
+          fi
+      - name: Sign, notarise and staple the DMG
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          bash "$MAC_SIGN" sign-dmg "dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg"
+          bash "$MAC_SIGN" notarize "dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg"
+          bash "$MAC_SIGN" verify-dmg "dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg"
+      - name: Verify installer and record SHA-256
+        run: |
+          installer="dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg"
+          test -f "$installer"
+          shasum -a 256 "$installer" | tee "$installer.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SonicDNA-macOS-${{ needs.version.outputs.version }}
+          path: |
+            dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg
+            dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg.sha256
+          retention-days: 14
+          if-no-files-found: error
+      - name: Remove the temporary keychain
+        if: always() && steps.signing.outputs.enabled == 'true'
+        run: bash "$MAC_SIGN" cleanup
+
+  release:
+    needs: [version, windows, macos]
+    if: ${{ github.event_name == 'push' || inputs.publish }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create or update prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+          WIN_SIGNED: ${{ needs.windows.outputs.signed }}
+          MAC_SIGNED: ${{ needs.macos.outputs.signed }}
+        run: |
+          set -e
+          if [ "$WIN_SIGNED" = "true" ]; then win="Windows: signed (Authenticode)."; else win="Windows (unsigned): SmartScreen 'More info -> Run anyway'."; fi
+          if [ "$MAC_SIGNED" = "true" ]; then mac="macOS: signed and notarised."; else mac="macOS (unsigned, Apple silicon): right-click -> Open."; fi
+          tag="v$VERSION"
+          {
+            echo "Sonic DNA $VERSION - beta build from \`${GITHUB_SHA}\`."
+            echo
+            echo "Installers for testing. $win $mac"
+            echo
+            echo '```'
+            cat artifacts/*.sha256
+            echo '```'
+          } > notes.md
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" artifacts/* --clobber
+            gh release edit "$tag" --notes-file notes.md --prerelease --target "$GITHUB_SHA"
+          else
+            gh release create "$tag" artifacts/* --prerelease --target "$GITHUB_SHA" --title "Sonic DNA $VERSION" --notes-file notes.md
+          fi

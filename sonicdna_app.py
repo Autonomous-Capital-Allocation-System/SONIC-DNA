@@ -18,6 +18,11 @@ def main() -> int:
     app.setApplicationName("Sonic DNA")
     app.setOrganizationName("ACAS Tools")
     apply_theme(app)
+    icon = Path(__file__).resolve().parent / "assets" / "SonicDNA_logo.png"
+    if icon.exists():
+        from PySide6.QtGui import QIcon
+
+        app.setWindowIcon(QIcon(str(icon)))
     win = MainWindow()
     win.resize(1040, 700)
     win.show()

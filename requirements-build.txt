@@ -1,0 +1,5 @@
+-r requirements.txt
+# Release builds pin PySide6 + Nuitka exactly (same pins as SURFACE; PySide6 6.10+ needs macOS 15).
+PySide6==6.11.2
+nuitka==4.2.2
+pytest>=8,<10
