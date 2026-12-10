@@ -1,0 +1,28 @@
+{
+  "created_utc": "2026-12-10T05:42:31Z",
+  "file_count": 3,
+  "files": [
+    {
+      "bytes": 176444,
+      "path": "Demo Song - master.wav",
+      "sha256": "3e0001b4622e6187081e81c01ff1ab3a158059ae41fe463cf066fc8094e822c8"
+    },
+    {
+      "bytes": 176444,
+      "path": "stems/bass.wav",
+      "sha256": "bf50a3b0233eb9d7a7948507e701960dc662504b2f0b69c2fae2bceed0a3cf90"
+    },
+    {
+      "bytes": 176444,
+      "path": "stems/lead.wav",
+      "sha256": "6eeac52dee136c0aad6fb24b408b60e9d515c5a52ceea6c63737c14f68bfbcd6"
+    }
+  ],
+  "format": "sonicdna-manifest/1",
+  "kind": "folder",
+  "label": "Demo Song - first mix",
+  "note": "created_utc is self-reported. The Bitcoin timestamp in the .ots proof is the real evidence.",
+  "target": "Demo Song",
+  "tool": "sonicdna 0.1.0",
+  "total_bytes": 529332
+}
