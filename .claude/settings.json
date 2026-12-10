@@ -1,0 +1,29 @@
+{
+  "env": {
+    "ACAS_BUILDLOOP_KIT": "C:\\ACAS_Exchange\\BuildLoop"
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python C:\\ACAS_Exchange\\BuildLoop\\tools\\bridge\\inbox_context.py",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python C:\\ACAS_Exchange\\BuildLoop\\tools\\bridge\\inbox_context.py",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
