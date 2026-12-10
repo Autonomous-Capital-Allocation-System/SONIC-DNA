@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 import sonicdna as engine
-from desktop import egg
+from desktop import egg, founders
 from desktop.store import Store
 from desktop.theme import COLORS
 
@@ -150,7 +150,20 @@ class MainWindow(QMainWindow):
         self.helix.clicked.connect(self._helix_clicked)
         top.addWidget(self.helix, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addLayout(head, 1)
+        self.founder_badge = QPushButton(objectName="founderBadge")
+        self.founder_badge.setToolTip("ACAS Founder. Click to open the Founders lounge.")
+        self.founder_badge.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(founders.LOUNGE_URL)))
+        self.founder_badge.setStyleSheet(
+            "QPushButton#founderBadge { color: #1a1205; font-weight: 800; letter-spacing: 2px; border: 0;"
+            " border-radius: 12px; padding: 6px 14px;"
+            " background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #c9902a, stop:1 #ffc65c); }")
+        self.founder_load = QPushButton("Founders pass...")
+        self.founder_load.setToolTip("ACAS Founder? Load your .acasperk file to show your badge.")
+        self.founder_load.clicked.connect(self._pick_founders_pass)
+        top.addWidget(self.founder_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.founder_load, 0, Qt.AlignmentFlag.AlignVCenter)
         body.addLayout(top)
+        self._show_founder(founders.load_saved(self.store.path.parent))
 
         self.drop = DropZone()
         self.drop.dropped.connect(self.enqueue)
@@ -416,6 +429,29 @@ class MainWindow(QMainWindow):
             subprocess.Popen(["open", "-R", str(target)])
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.parent)))
+
+    # ------------------------------------------------------------ Founders
+    def _show_founder(self, number: int | None) -> None:
+        self.founder_number = number
+        self.founder_badge.setVisible(number is not None)
+        self.founder_load.setVisible(number is None)
+        if number is not None:
+            self.founder_badge.setText(founders.badge_text(number))
+
+    def load_founders_pass(self, path: Path) -> int | None:
+        number = founders.install(path, self.store.path.parent)
+        if number is None:
+            self.set_status("That file is not a valid ACAS Founders pass.")
+        else:
+            self._show_founder(number)
+            self.set_status(f"Welcome, Founder #{number:04d}.")
+        return number
+
+    def _pick_founders_pass(self) -> None:
+        f, _ = QFileDialog.getOpenFileName(self, "Load your ACAS Founders pass", str(Path.home()),
+                                           "ACAS pass (*.acasperk);;All files (*)")
+        if f:
+            self.load_founders_pass(Path(f))
 
     # ------------------------------------------------------------ Genesis
     def _helix_clicked(self) -> None:
