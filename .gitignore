@@ -5,3 +5,6 @@ __pycache__/
 .venv-build/
 build/
 dist/
+
+# Genesis egg, generated in CI from a secret. Never commit.
+desktop/_egg.py

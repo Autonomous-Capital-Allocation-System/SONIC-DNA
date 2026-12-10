@@ -9,13 +9,14 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QThread, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMainWindow, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 import sonicdna as engine
+from desktop import egg
 from desktop.store import Store
 from desktop.theme import COLORS
 
@@ -89,6 +90,26 @@ def _local_time(utc_text: str | None) -> str:
         return utc_text
 
 
+class HelixLogo(QLabel):
+    clicked = Signal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        logo = Path(__file__).resolve().parent.parent / "assets" / "SonicDNA_logo.png"
+        pix = QPixmap(str(logo)) if logo.exists() else QPixmap()
+        if pix.isNull():
+            self.setText("🧬")
+        else:
+            self.setPixmap(pix.scaled(44, 44, Qt.AspectRatioMode.KeepAspectRatio,
+                                      Qt.TransformationMode.SmoothTransformation))
+        self.setFixedSize(48, 48)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, store: Store | None = None, synchronous: bool = False) -> None:
         super().__init__()
@@ -97,6 +118,7 @@ class MainWindow(QMainWindow):
         self._queue: list[Path] = []
         self._worker: Worker | None = None
         self._busy = False
+        self._helix_counter = egg.ClickCounter()
         self.setWindowTitle("Sonic DNA - ACAS Tools")
         self._build()
         self.refresh()
@@ -122,7 +144,13 @@ class MainWindow(QMainWindow):
         head.setSpacing(2)
         head.addWidget(QLabel("SONIC DNA", objectName="brand"))
         head.addWidget(QLabel("by ACAS Tools  |  proof your music existed, anchored in Bitcoin", objectName="brandSub"))
-        body.addLayout(head)
+        top = QHBoxLayout()
+        top.setSpacing(14)
+        self.helix = HelixLogo()
+        self.helix.clicked.connect(self._helix_clicked)
+        top.addWidget(self.helix, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addLayout(head, 1)
+        body.addLayout(top)
 
         self.drop = DropZone()
         self.drop.dropped.connect(self.enqueue)
@@ -388,6 +416,36 @@ class MainWindow(QMainWindow):
             subprocess.Popen(["open", "-R", str(target)])
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.parent)))
+
+    # ------------------------------------------------------------ Genesis
+    def _helix_clicked(self) -> None:
+        if self._helix_counter.click():
+            self.reveal_helix()
+
+    def reveal_helix(self) -> str | None:
+        """The strand remembers what you play: the egg needs at least one stamp first."""
+        code = egg.code()
+        if code is None:
+            return None
+        if not self.store.entries:
+            self.set_status("The strand is empty. Stamp something first.")
+            return None
+        box = QMessageBox(self)
+        box.setWindowTitle("You found something")
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(
+            "<b>ACAS Genesis artifact: The Helix</b><br><br>"
+            f"Your code: <span style='font-family:Consolas,monospace;font-size:16px'>{code}</span><br><br>"
+            f"Claim it at <a href='{egg.CLAIM_URL}'>{egg.CLAIM_URL.removeprefix('https://')}</a> "
+            "for a numbered Helix and an ACAS Founders pass. Only 250 exist.")
+        copy = box.addButton("Copy code", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Close)
+        copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(code))
+        if self.synchronous:
+            self.last_egg_dialog = box
+        else:
+            box.open()
+        return code
 
     def remove_selected(self) -> None:
         e = self._selected()
