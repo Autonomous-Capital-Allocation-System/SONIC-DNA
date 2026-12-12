@@ -15,7 +15,7 @@
 
 #define AppName      "Sonic DNA"
 #ifndef AppVersion
-  #define AppVersion "0.2.0-beta.2"
+  #define AppVersion "1.0.0-rc.1"
 #endif
 #ifndef PluginDir
   #define PluginDir  "..\dist-plugin\VST3"

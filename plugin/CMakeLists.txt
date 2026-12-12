@@ -8,8 +8,8 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
 # Numeric version here; the full string (with the pre-release tag) is SONICDNA_VERSION_STRING and
 # must equal VERSION in ../sonicdna.py (tests/test_build.py checks it).
-project(SonicDNAPlugin VERSION 0.2.0 LANGUAGES C CXX)
-set(SONICDNA_VERSION_STRING "0.2.0-beta.2")
+project(SonicDNAPlugin VERSION 1.0.0 LANGUAGES C CXX)
+set(SONICDNA_VERSION_STRING "1.0.0-rc.1")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

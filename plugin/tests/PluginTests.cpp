@@ -387,6 +387,39 @@ static void testNames()
     CHECK (SonicDnaProcessor::bounceFileName ("..", t) == "Bounce-20261211-090507.wav");
 }
 
+static void testSkinChoice (const juce::File& tmp)
+{
+    const auto settings = tmp.getChildFile ("settings.json"), pass = tmp.getChildFile ("founders.acasperk");
+    CHECK (readSkinChoice (settings, pass).id == "02"); // no app settings yet: the default
+    settings.replaceWithText (R"({"skin": "09", "reduce_motion": true})");
+    CHECK (readSkinChoice (settings, pass).id == "09" && readSkinChoice (settings, pass).reduceMotion);
+    settings.replaceWithText (R"({"skin": "nope"})");
+    CHECK (readSkinChoice (settings, pass).id == "02");
+    settings.replaceWithText (R"({"skin": "06"})");
+    CHECK (readSkinChoice (settings, pass).id == "02"); // VIP needs the Founders pass
+    settings.replaceWithText (R"({"founders_gold": true})");
+    pass.replaceWithText ("token");
+    CHECK (readSkinChoice (settings, pass).id == "06"); // 0.2.x gold setting -> VIP skin
+    CHECK (allSkins().size() == 10 && skinById ("10").light && skinById ("06").founders);
+}
+
+static void saveSkinShots (const juce::File& shotDir)
+{
+    // One editor PNG per skin: lets a reviewer check every look without a DAW.
+    SonicDnaProcessor p;
+    p.prepareToPlay (48000.0, 512);
+    for (auto& s : allSkins())
+    {
+        std::unique_ptr<SonicDnaEditor> editor (dynamic_cast<SonicDnaEditor*> (p.createEditor()));
+        editor->setSkinForTesting (s);
+        juce::PNGImageFormat png;
+        juce::FileOutputStream out (shotDir.getChildFile (juce::String ("plugin-skin-") + s.id + ".png"));
+        out.setPosition (0);
+        out.truncate();
+        png.writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f), out);
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -404,8 +437,11 @@ int main (int argc, char** argv)
         testVectors();
         testStamper (tmp);
         testNames();
+        testSkinChoice (tmp);
         testProcessor (tmp.getChildFile ("stereo"), 2, 48000.0, shotDir);
         testProcessor (tmp.getChildFile ("mono"), 1, 44100.0, {});
+        if (shotDir != juce::File())
+            saveSkinShots (shotDir);
     }
     catch (const std::exception& e)
     {

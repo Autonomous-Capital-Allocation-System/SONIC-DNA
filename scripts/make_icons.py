@@ -1,4 +1,4 @@
-"""Draw the Sonic DNA icon (a teal double helix that doubles as a waveform) and export every size.
+"""Draw the Sonic DNA icon (helix + sound-wave mark, Midnight glass) and export every size.
 
 Outputs (committed, so CI never needs Pillow):
   assets/SonicDNA_logo.png        1024 px master
@@ -11,7 +11,6 @@ Usage: .venv\\Scripts\\python scripts/make_icons.py   (needs PySide6 + Pillow)
 
 from __future__ import annotations
 
-import math
 import os
 import sys
 from pathlib import Path
@@ -21,57 +20,34 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def draw(size: int = 1024):
+    """The approved mark (desktop/logo.py) on a Midnight-glass tile (skin 02), with a soft glow."""
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+    from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QRadialGradient
 
+    sys.path.insert(0, str(ROOT))
+    _app = QGuiApplication.instance() or QGuiApplication([])  # noqa: F841 (fonts/painting need an app)
+    from desktop.logo import paint_mark
+    from desktop.skins import SKINS
+    from desktop.widgets import paint_background
+
+    skin = SKINS["02"]
     img = QImage(size, size, QImage.Format.Format_ARGB32)
     img.fill(Qt.GlobalColor.transparent)
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     s = size / 1024
-
-    # rounded dark tile with a soft teal glow
     tile = QRectF(40 * s, 40 * s, 944 * s, 944 * s)
-    bg = QRadialGradient(QPointF(512 * s, 430 * s), 640 * s)
-    bg.setColorAt(0, QColor("#0f2a2c"))
-    bg.setColorAt(1, QColor("#05080b"))
+    paint_background(p, tile, skin, 210 * s)
+    glow = QRadialGradient(QPointF(512 * s, 512 * s), 360 * s)
+    c = QColor(skin.c2)
+    c.setAlpha(110)
+    glow.setColorAt(0, c)
+    c.setAlpha(0)
+    glow.setColorAt(1, c)
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(bg)
-    p.drawRoundedRect(tile, 210 * s, 210 * s)
-
-    left, right, mid, amp = 200 * s, 824 * s, 512 * s, 190 * s
-    turns = 2.0
-
-    def strand(phase: float) -> QPainterPath:
-        path = QPainterPath()
-        steps = 240
-        for i in range(steps + 1):
-            t = i / steps
-            x = left + (right - left) * t
-            y = mid + amp * math.sin(2 * math.pi * turns * t + phase) * (0.55 + 0.45 * math.sin(math.pi * t))
-            path.moveTo(x, y) if i == 0 else path.lineTo(x, y)
-        return path
-
-    # rungs = waveform bars between the strands
-    rung_pen = QPen(QColor(46, 230, 197, 150), 18 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-    p.setPen(rung_pen)
-    for i in range(1, 16):
-        t = i / 16
-        x = left + (right - left) * t
-        env = 0.55 + 0.45 * math.sin(math.pi * t)
-        y1 = mid + amp * math.sin(2 * math.pi * turns * t) * env
-        y2 = mid + amp * math.sin(2 * math.pi * turns * t + math.pi) * env
-        p.drawLine(QPointF(x, y1), QPointF(x, y2))
-
-    grad = QLinearGradient(QPointF(left, 0), QPointF(right, 0))
-    grad.setColorAt(0, QColor("#139c8f"))
-    grad.setColorAt(0.6, QColor("#2ee6c5"))
-    grad.setColorAt(1, QColor("#4fb3ff"))
-    for phase in (0.0, math.pi):
-        pen = QPen(grad, 44 * s, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(strand(phase))
+    p.setBrush(glow)
+    p.drawEllipse(QPointF(512 * s, 512 * s), 360 * s, 360 * s)
+    paint_mark(p, QRectF(150 * s, 150 * s, 724 * s, 724 * s), skin.gradient)
     p.end()
     return img
 
