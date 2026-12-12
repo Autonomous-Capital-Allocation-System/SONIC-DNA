@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sonic DNA User Guide - Version 1.0.0</title>
+<!--
+  Sonic DNA user guide source. Fixed Letter pages (one <section class="pg"> per page), same family
+  layout as the other ACAS Tools guides, in the Midnight glass (skin 02) palette.
+  Screenshots in img/ are real renders of the 1.0.0 app and plugin.
+      python design/manual/build_pdf.py            (PDF)
+      python design/manual/build_pdf.py --pages    (PDF + one PNG per page for checking)
+  Output: docs/manual/SonicDNA-1.0.0-User-Guide.pdf
+-->
+<style>
+  :root {
+    --bg: #070b1a;
+    --a1: #2ef2ff; --a2: #5b7cff; --a3: #9b4dff;
+    --green: #46e6a0; --amber: #ffbf6b; --red: #ff6b7d; --white: #f6f8ff; --text: #e4e9fa; --dim: #a9b4d6;
+    --border: rgba(91,124,255,0.28);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { size: Letter; margin: 0; }
+  html, body { background: var(--bg); }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: var(--text); font-size: 10pt; }
+  .pg {
+    width: 8.5in; height: 10.98in; overflow: hidden; position: relative;
+    break-after: page; page-break-after: always;
+    background:
+      radial-gradient(ellipse 70% 40% at 8% 0%, rgba(91,124,255,0.22), transparent 70%),
+      radial-gradient(ellipse 60% 45% at 100% 100%, rgba(155,77,255,0.24), transparent 70%),
+      linear-gradient(165deg, #0d1433 0%, #080d22 40%, #070b1a 62%, #0d0a26 100%);
+    padding: 0.55in 0.62in 0.72in;
+  }
+  .pg:last-child { break-after: auto; page-break-after: auto; }
+  .pfoot { position: absolute; left: 0.62in; right: 0.62in; bottom: 0.34in; display: flex; justify-content: space-between;
+           color: rgba(169,180,214,0.9); font-size: 7.5pt; letter-spacing: 1.2px; border-top: 1px solid rgba(46,242,255,0.28); padding-top: 6px; }
+  .eyebrow { color: var(--a1); font-size: 8pt; letter-spacing: 4px; font-weight: 700; }
+  h1 { font-weight: 700; font-size: 21pt; color: var(--white); margin: 3px 0 6px; letter-spacing: 1.5px; }
+  .rule { width: 100%; height: 1px; margin: 2px 0 14px; background: linear-gradient(90deg, var(--a1), var(--a2) 45%, var(--a3) 70%, transparent); }
+  h2 { font-size: 12pt; color: var(--white); margin: 14px 0 5px; font-weight: 600; }
+  h3 { font-size: 10pt; color: var(--a1); margin: 10px 0 3px; font-weight: 600; letter-spacing: 0.3px; }
+  p, li { line-height: 1.5; font-size: 9.4pt; }
+  p + p { margin-top: 6px; }
+  .lead { font-size: 10.6pt; line-height: 1.55; color: var(--white); }
+  .dim { color: var(--dim); }
+  ul, ol { margin: 4px 0 6px 17px; }
+  li { margin-bottom: 2px; }
+  b, strong { color: var(--white); font-weight: 600; }
+  .ui { font-weight: 600; color: var(--white); letter-spacing: 0.3px; background: rgba(91,124,255,0.2); border: 1px solid rgba(46,242,255,0.45);
+        border-radius: 4px; padding: 0 4px; font-size: 8.8pt; white-space: nowrap; }
+  code, .path { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.4pt; color: var(--white); background: rgba(91,124,255,0.1); border-radius: 3px; padding: 0 3px; }
+  .cols { display: flex; gap: 16px; }
+  .col { flex: 1; min-width: 0; }
+  .c38 { flex: 0 0 38%; } .c42 { flex: 0 0 42%; } .c50 { flex: 0 0 50%; }
+  .card, .callout, figure, table, ol.steps { break-inside: avoid; }
+  .card { border: 1px solid var(--border); border-radius: 10px; background: rgba(13,20,51,0.82); padding: 10px 13px; margin: 6px 0; }
+  .card h3 { margin-top: 0; }
+  .callout { border-left: 3px solid var(--a1); border-radius: 4px; background: rgba(46,242,255,0.07); padding: 7px 11px; margin: 9px 0; font-size: 9pt; line-height: 1.5; }
+  .callout.violet { border-left-color: var(--a3); background: rgba(155,77,255,0.08); }
+  .callout.warn { border-left-color: var(--amber); background: rgba(255,191,107,0.07); }
+  figure { margin: 6px 0 8px; }
+  figure img { display: block; width: 100%; border-radius: 9px; border: 1px solid var(--border); }
+  figcaption { color: var(--dim); font-size: 7.8pt; text-align: center; margin-top: 4px; letter-spacing: 0.3px; }
+  table { width: 100%; border-collapse: collapse; margin: 5px 0 9px; }
+  th { text-align: left; color: var(--a1); font-size: 7.8pt; letter-spacing: 1.2px; text-transform: uppercase; font-weight: 600;
+       border-bottom: 1px solid var(--border); padding: 4px 8px 4px 0; }
+  td { font-size: 8.9pt; line-height: 1.42; padding: 4px 8px 4px 0; border-bottom: 1px solid rgba(91,124,255,0.14); vertical-align: top; }
+  td:first-child { color: var(--white); font-weight: 600; white-space: nowrap; }
+  td.wrap { white-space: normal; }
+  ol.steps { list-style: none; margin: 6px 0; counter-reset: s; }
+  ol.steps > li { counter-increment: s; position: relative; padding-left: 28px; margin-bottom: 6px; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 19px; height: 19px; border-radius: 50%;
+    background: linear-gradient(135deg, var(--a1), var(--a2) 55%, var(--a3)); color: #060a18; font-weight: 700; font-size: 8.5pt;
+    display: flex; align-items: center; justify-content: center; }
+  .st { display: inline-block; font-size: 8pt; font-weight: 600; border-radius: 9px; padding: 0 7px; white-space: nowrap; }
+  .st.g { color: var(--green); background: rgba(70,230,160,0.14); } .st.a { color: var(--amber); background: rgba(255,191,107,0.14); }
+  .st.r { color: var(--red); background: rgba(255,107,125,0.14); } .st.b { color: #8fb4ff; background: rgba(91,124,255,0.16); }
+  .st.m { color: var(--dim); background: rgba(169,180,214,0.12); }
+  .cover { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: 0.8in; }
+  .cover .eyebrow { letter-spacing: 7px; }
+  .cover img.mark { width: 2.5in; margin: 0.8in 0 0.3in; border: none; border-radius: 0.42in; box-shadow: 0 0 60px rgba(46,242,255,0.25); }
+  .cover .word { font-size: 44pt; font-weight: 300; letter-spacing: 16px; white-space: nowrap; margin-left: 16px; }
+  .cover .sub { font-size: 13pt; color: var(--white); letter-spacing: 5px; margin-top: 6px; }
+  .cover .pill { display: inline-block; border: 1px solid var(--a1); border-radius: 20px; color: var(--a1); font-size: 9pt; letter-spacing: 2.5px; font-weight: 700; padding: 5px 18px; margin: 16px 0 18px; }
+  .cover .blurb { max-width: 5.4in; color: var(--text); font-size: 10.4pt; line-height: 1.6; }
+  .cover .bar { width: 90px; height: 4px; border-radius: 2px; margin: 8px auto 0; background: linear-gradient(90deg, var(--a1), var(--a2), var(--a3)); }
+  .toc a { display: flex; align-items: baseline; color: var(--text); text-decoration: none; font-size: 10pt; padding: 3.6px 0; }
+  .toc a .t { color: var(--white); }
+  .toc a .s { color: var(--dim); font-size: 8.6pt; margin-left: 8px; }
+  .toc a .lead-dots { flex: 1; border-bottom: 1px dotted rgba(46,242,255,0.45); margin: 0 8px; transform: translateY(-3px); }
+  .toc a .p { color: var(--a1); font-variant-numeric: tabular-nums; }
+  .glance td:first-child { width: 22%; }
+  .svgbox { border: 1px solid var(--border); border-radius: 10px; background: rgba(13,20,51,0.82); padding: 8px; }
+  .svgbox svg { display: block; width: 100%; height: auto; }
+</style>
+</head>
+<body>
+
+<!-- 1 COVER -->
+<section class="pg cover">
+  <div class="eyebrow">ACAS TOOLS</div>
+  <div class="bar"></div>
+  <img class="mark" src="../assets/sonic-dna-logo-512.png" alt="">
+  <div class="word"><span style="color:#2ef2ff">S</span><span style="color:#3cd4ff">O</span><span style="color:#4bb6ff">N</span><span style="color:#5998ff">I</span><span style="color:#5b7cff">C</span> <span style="color:#6f6cff">D</span><span style="color:#855cff">N</span><span style="color:#9b4dff">A</span></div>
+  <div class="sub">USER GUIDE</div>
+  <div><span class="pill">VERSION 1.0.0 &middot; FREE</span></div>
+  <p class="blurb">Timestamp every bounce. Sonic DNA gives your tracks, stems, presets and project folders a dated proof,
+    anchored in Bitcoin, that these exact files existed at that moment. A desktop app plus a VST3/AU plugin.
+    Your audio never leaves your computer.</p>
+  <div class="pfoot"><span>ACAS Tools &middot; acasintelligence.com</span><span>Sonic DNA Version 1.0.0</span></div>
+</section>
+
+<!-- 2 CONTENTS -->
+<section class="pg">
+  <div class="eyebrow">CONTENTS</div>
+  <h1>In this guide</h1>
+  <div class="rule"></div>
+  <div class="toc">
+    <a><span class="t">What Sonic DNA does</span><span class="s">and what it does not prove</span><span class="lead-dots"></span><span class="p">3</span></a>
+    <a><span class="t">Installation</span><span class="s">Windows, Mac, where files go, uninstall</span><span class="lead-dots"></span><span class="p">4</span></a>
+    <a><span class="t">Your first stamp</span><span class="s">the card view</span><span class="lead-dots"></span><span class="p">5</span></a>
+    <a><span class="t">Your stamps</span><span class="s">statuses, verify, receipts, the expanded view</span><span class="lead-dots"></span><span class="p">6</span></a>
+    <a><span class="t">The plugin</span><span class="s">Stamp this bounce, inside your DAW</span><span class="lead-dots"></span><span class="p">7</span></a>
+    <a><span class="t">Settings</span><span class="s">skins, text size, window, motion, updates</span><span class="lead-dots"></span><span class="p">8</span></a>
+    <a><span class="t">Keeping your proofs safe</span><span class="s">backups, checking without Sonic DNA</span><span class="lead-dots"></span><span class="p">9</span></a>
+    <a><span class="t">FAQ, requirements, support and legal</span><span class="lead-dots"></span><span class="p">10</span></a>
+  </div>
+  <h2>At a glance</h2>
+  <table class="glance">
+    <tr><td>What it is</td><td class="wrap">A desktop app and a VST3/AU plugin that timestamp files with OpenTimestamps, anchored in the Bitcoin blockchain.</td></tr>
+    <tr><td>What it proves</td><td class="wrap">That these exact files existed <b>no later than</b> the time of a Bitcoin block. It does not prove who made them or who owns the copyright.</td></tr>
+    <tr><td>Privacy</td><td class="wrap">Files are fingerprinted (SHA-256) on your computer. Only a 32-byte fingerprint is sent out, never your audio or file names.</td></tr>
+    <tr><td>What you stamp</td><td class="wrap">Any file or folder: a bounce, stems, a preset, a whole project folder. Every stamp is a new dated record.</td></tr>
+    <tr><td>How long</td><td class="wrap">The stamp is sent in seconds. The Bitcoin confirmation usually arrives within 1&ndash;6 hours; the app picks it up by itself.</td></tr>
+    <tr><td>Formats</td><td class="wrap">Windows 10/11 (64-bit): app + VST3. macOS: app (Apple silicon, macOS 15 or later) + VST3 and Audio Unit (universal, macOS 11 or later).</td></tr>
+    <tr><td>Price</td><td class="wrap">Free. No account, no wallet, no token, no fees: the public OpenTimestamps calendars pay the Bitcoin fees.</td></tr>
+    <tr><td>Independent</td><td class="wrap">Proofs are standard OpenTimestamps files. Anyone can check them with any OpenTimestamps tool, without ACAS software.</td></tr>
+  </table>
+  <div class="pfoot"><span>Sonic DNA User Guide &middot; Version 1.0.0</span><span>2</span></div>
+</section>
+
+<!-- 3 WHAT IT DOES -->
+<section class="pg">
+  <div class="eyebrow">INTRODUCTION</div>
+  <h1>What Sonic DNA does</h1>
+  <div class="rule"></div>
+  <p class="lead">Leaked demos, copied samples, "who had it first" arguments between collaborators: in all of them, a reliable date helps.
+    Sonic DNA gives a specific version of your work a date that doesn't depend on trusting ACAS, or anyone else, because it is anchored in
+    the Bitcoin blockchain.</p>
+  <h2>How a stamp is made</h2>
+  <div class="svgbox">
+    <svg viewBox="0 0 720 150" font-family="Segoe UI, sans-serif" font-size="12">
+      <defs><linearGradient id="gg" x1="0" x2="1"><stop offset="0" stop-color="#2ef2ff"/><stop offset="0.55" stop-color="#5b7cff"/><stop offset="1" stop-color="#9b4dff"/></linearGradient></defs>
+      <g fill="none" stroke="url(#gg)" stroke-width="2">
+        <rect x="8" y="35" width="150" height="66" rx="10"/><rect x="190" y="35" width="150" height="66" rx="10"/>
+        <rect x="372" y="35" width="150" height="66" rx="10"/><rect x="554" y="35" width="158" height="66" rx="10"/>
+        <path d="M158 68 H190 M340 68 H372 M522 68 H554"/>
+      </g>
+      <g fill="#f6f8ff" text-anchor="middle">
+        <text x="83" y="62">1. Fingerprint</text><text x="83" y="80" fill="#a9b4d6" font-size="10.5">SHA-256, on your computer</text>
+        <text x="265" y="62">2. Receipt</text><text x="265" y="80" fill="#a9b4d6" font-size="10.5">hashes, names, sizes, label</text>
+        <text x="447" y="62">3. Calendars</text><text x="447" y="80" fill="#a9b4d6" font-size="10.5">32 bytes to 4 public servers</text>
+        <text x="633" y="62">4. Bitcoin</text><text x="633" y="80" fill="#a9b4d6" font-size="10.5">batched into a block, 1&ndash;6 h</text>
+      </g>
+      <text x="360" y="132" fill="#a9b4d6" text-anchor="middle" font-size="10.5">The receipt stays with you. Its proof (.ots) is saved next to it and completed once Bitcoin confirms.</text>
+    </svg>
+  </div>
+  <div class="cols" style="margin-top:8px">
+    <div class="col card"><h3>It proves</h3><p>These <b>exact bytes</b> existed no later than the time of the Bitcoin block in the proof.
+      Change one bit of a file and it no longer matches its receipt.</p></div>
+    <div class="col card"><h3>It does not prove</h3><p><b>Who made the work</b>, or who owns the copyright. Anyone could stamp the same file.
+      Treat it as supporting evidence of chronology, next to registration with a copyright office or PRO.</p></div>
+  </div>
+  <h2>Good to know</h2>
+  <ul>
+    <li>The time written in the receipt is your computer's clock: it is only a note. <b>The Bitcoin block time is the evidence.</b></li>
+    <li>Bouncing again, re-encoding or even re-saving a file changes its fingerprint. Stamp the exact files you deliver or archive.</li>
+    <li>Stamp each stage (idea, production, mixdown, master) and you build a dated history of how the track came together.</li>
+  </ul>
+  <div class="callout violet">Sonic DNA uses OpenTimestamps, an open standard. If ACAS ever disappeared, your proofs would still work:
+    they can be checked with any OpenTimestamps tool, for example on opentimestamps.org (page 9).</div>
+  <div class="pfoot"><span>Sonic DNA User Guide &middot; Version 1.0.0</span><span>3</span></div>
+</section>
+
+<!-- 4 INSTALLATION -->
+<section class="pg">
+  <div class="eyebrow">SETUP</div>
+  <h1>Installation</h1>
+  <div class="rule"></div>
+  <p>One installer per computer puts in both the desktop app and the plugin.</p>
+  <div class="cols">
+    <div class="col card">
+      <h3>Windows</h3>
+      <ol class="steps">
+        <li>Run <span class="path">SonicDNA_Windows_1.0.0_Setup.exe</span>. It is signed; Windows asks for administrator permission because the plugin goes into the shared VST3 folder.</li>
+        <li>It installs the <b>Sonic DNA</b> app (Start menu) and the <b>Sonic DNA</b> VST3 plugin.</li>
+        <li>Quit your DAW fully and reopen it. Rescan VST3 plug-ins if your DAW doesn't do it by itself.</li>
+      </ol>
+    </div>
+    <div class="col card">
+      <h3>macOS</h3>
+      <ol class="steps">
+        <li>Open <span class="path">SonicDNA_Mac_1.0.0.pkg</span> and follow the installer. It is signed and notarized by Apple.</li>
+        <li>It installs <b>Sonic DNA.app</b> in Applications, plus the VST3 and the Audio Unit for all users.</li>
+        <li>Quit your DAW before installing, then reopen it. Logic Pro and GarageBand use the Audio Unit.</li>
+      </ol>
+    </div>
+  </div>
+  <h2>Where files go</h2>
+  <table>
+    <tr><th></th><th>Windows</th><th>macOS</th></tr>
+    <tr><td>App</td><td class="wrap"><span class="path">C:\Program Files\Sonic DNA\SonicDNA.exe</span></td><td class="wrap"><span class="path">/Applications/Sonic DNA.app</span></td></tr>
+    <tr><td>VST3 plugin</td><td class="wrap"><span class="path">C:\Program Files\Common Files\VST3\Sonic DNA.vst3</span></td><td class="wrap"><span class="path">/Library/Audio/Plug-Ins/VST3/Sonic DNA.vst3</span></td></tr>
+    <tr><td>Audio Unit</td><td class="wrap">&mdash;</td><td class="wrap"><span class="path">/Library/Audio/Plug-Ins/Components/Sonic DNA.component</span></td></tr>
+    <tr><td>Receipts + proofs</td><td class="wrap" colspan="2">Next to whatever you stamped (same folder as the file, or beside the stamped folder). Plugin bounces and their receipts: <span class="path">Documents/Sonic DNA/Bounces</span>.</td></tr>
+    <tr><td>Stamp list + settings</td><td class="wrap"><span class="path">%APPDATA%\ACAS Tools\Sonic DNA</span></td><td class="wrap"><span class="path">~/Library/Application Support/ACAS Tools/Sonic DNA</span></td></tr>
+  </table>
+  <p class="dim">The app's list (<span class="path">history.json</span>) only points at your receipts. The receipts and <span class="path">.ots</span> proofs themselves are the files that matter.</p>
+  <h2>Uninstall</h2>
+  <div class="cols">
+    <div class="col"><p><b>Windows:</b> Settings &rarr; Apps &rarr; <b>Sonic DNA</b> &rarr; Uninstall (removes the app and the VST3).
+      Your receipts and proofs are never touched.</p></div>
+    <div class="col"><p><b>macOS:</b> drag <span class="path">Sonic DNA.app</span> to the Bin and delete <span class="path">Sonic DNA.vst3</span> and
+      <span class="path">Sonic DNA.component</span> from the folders above. Your receipts and proofs stay where they are.</p></div>
+  </div>
+  <div class="pfoot"><span>Sonic DNA User Guide &middot; Version 1.0.0</span><span>4</span></div>
+</section>
+
+<!-- 5 FIRST STAMP -->
+<section class="pg">
+  <div class="eyebrow">QUICK START</div>
+  <h1>Your first stamp</h1>
+  <div class="rule"></div>
+  <div class="cols">
+    <div class="col c42"><figure><img src="img/app_card.jpg" alt=""><figcaption>The card view, in the default Midnight glass skin.</figcaption></figure></div>
+    <div class="col">
+      <ol class="steps">
+        <li>Open <b>Sonic DNA</b>.</li>
+        <li>Optional: type a <b>label</b>, e.g. <i>Midnight Drive, master v2</i>. It is saved in the receipt and shown in your list.</li>
+        <li><b>Drop</b> a bounce, stem, preset or folder anywhere on the window, or click <span class="ui">Choose file and stamp</span>
+          (or <span class="ui">Folder...</span> for a whole folder).</li>
+        <li>Sonic DNA fingerprints the files, sends the 32-byte fingerprint to four public timestamp calendars and saves two files
+          next to what you stamped:
+          <br><span class="path">&lt;name&gt;__&lt;date-time&gt;.sonicdna.json</span> (the receipt)
+          <br><span class="path">&lt;name&gt;__&lt;date-time&gt;.sonicdna.json.ots</span> (the proof)</li>
+        <li>The stamp appears under <b>Recent stamps</b> as <span class="st a">Waiting</span>. Within about 1&ndash;6 hours Bitcoin confirms it
+          and it turns <span class="st g">Proven</span>, with the block number and time.</li>
+      </ol>
+      <div class="callout">You don't need to keep Sonic DNA open for the confirmation to happen: it is collected the next time the app checks.
+        While open, the app checks every 30 minutes, and right after it starts if anything is waiting.</div>
+      <h3>Folders</h3>
+      <p>Stamping a folder fingerprints every file inside it (sub-folders included) into one receipt. Later you can see exactly which
+        files still match, changed or went missing.</p>
+    </div>
+  </div>
+  <h2>The card at a glance</h2>
+  <table>
+    <tr><td>Gear (top left)</td><td class="wrap">Settings: skins, text size, window, motion and updates (page 8).</td></tr>
+    <tr><td>Expand (top right)</td><td class="wrap">Switch to the expanded view with your full stamp list (page 6). Making the window wide does the same.</td></tr>
+    <tr><td>Founders pass</td><td class="wrap">Load an ACAS Founders pass if you have one (page 8).</td></tr>
+    <tr><td>Show all</td><td class="wrap">Opens the expanded view with every stamp.</td></tr>
+    <tr><td>Status line</td><td class="wrap">What Sonic DNA is doing right now, and the result of the last action.</td></tr>
+  </table>
+  <div class="pfoot"><span>Sonic DNA User Guide &middot; Version 1.0.0</span><span>5</span></div>
+</section>
+
+<!-- 6 YOUR STAMPS -->
+<section class="pg">
+  <div class="eyebrow">YOUR STAMPS</div>
+  <h1>Statuses, verify and receipts</h1>
+  <div class="rule"></div>
+  <figure style="width:74%;margin-left:auto;margin-right:auto"><img src="img/app_expanded.jpg" alt=""><figcaption>The expanded view: the card on the left, every stamp on the right, with search and filters.</figcaption></figure>
+  <h2>What a status means</h2>
+  <table>
+    <tr><th>Status</th><th>Meaning</th></tr>
+    <tr><td><span class="st a">Waiting for Bitcoin</span></td><td class="wrap">The calendars have your stamp; the Bitcoin block is not in the proof yet. Normal for the first hours.</td></tr>
+    <tr><td><span class="st g">Proven</span></td><td class="wrap">Anchored in a Bitcoin block, checked on two independent block explorers. Shows the block time.</td></tr>
+    <tr><td><span class="st b">In Bitcoin, explorers offline</span></td><td class="wrap">The proof names a block, but no explorer could be reached to check it. Try again later.</td></tr>
+    <tr><td><span class="st r">Files changed since stamp</span></td><td class="wrap">The receipt and proof are fine, but some files next to it no longer match (edited, re-saved or missing).</td></tr>
+    <tr><td><span class="st r">Receipt edited: proof invalid</span></td><td class="wrap">The proof does not belong to this receipt: the receipt was changed, or files were mixed up.</td></tr>
+    <tr><td><span class="st r">Bitcoin check FAILED</span></td><td class="wrap">The block in the proof doesn't match what the explorers report.</td></tr>
+    <tr><td><span class="st m">Receipt file missing</span></td><td class="wrap">The receipt was moved or deleted. Use <span class="ui">Add existing receipt...</span> to point at its new place.</td></tr>
+  </table>
+  <h2>Buttons</h2>
+  <table>
+    <tr><td>Check for confirmations</td><td class="wrap">Asks the calendars now for every stamp still waiting for Bitcoin.</td></tr>
+    <tr><td>Verify selected</td><td class="wrap">Full check of one stamp: the proof matches the receipt, the files still match, the Bitcoin block is real. Shows a plain report.</td></tr>
+    <tr><td>Show in folder</td><td class="wrap">Opens the folder with the receipt selected.</td></tr>
+    <tr><td>Add existing receipt...</td><td class="wrap">Adds a <span class="path">.sonicdna.json</span> receipt to the list, e.g. one made by the plugin, on another computer or after moving files.</td></tr>
+    <tr><td>Remove from list</td><td class="wrap">Removes the entry from the list <b>only</b>. The receipt and proof files are not deleted.</td></tr>
+  </table>
+  <p class="dim">Search finds stamps by label or item name. The filters show All, only Proven or only Waiting stamps.</p>
+  <div class="pfoot"><span>Sonic DNA User Guide &middot; Version 1.0.0</span><span>6</span></div>
+</section>
+
+<!-- 7 PLUGIN -->
+<section class="pg">
+  <div class="eyebrow">IN YOUR DAW</div>
+  <h1>The plugin: Stamp this bounce</h1>
+  <div class="rule"></div>
+  <div class="cols">
+    <div class="col c50"><figure><img src="img/plugin.jpg" alt=""><figcaption>The Sonic DNA plugin. It follows the skin you pick in the app.</figcaption></figure></div>
+    <div class="col">
+      <p>The plugin records what plays through it and stamps the recording, without leaving your DAW. It passes audio through
+        unchanged with zero latency, so it is safe as the <b>last plugin on your master</b> (or on any track or bus you want to capture).</p>
+      <h3>Record and stamp</h3>
+      <ol class="steps">
+        <li>Optional: type a <b>label</b>.</li>
+        <li>Click <span class="ui">Arm</span>. The status shows <i>Armed, waiting for playback</i>.</li>
+        <li>Play your song from the top. Sonic DNA records only while the DAW is playing (status <i>Recording</i> with a timer).</li>
+        <li>When it ends, click <span class="ui">Stamp this bounce</span>. The recording is finished and stamped.</li>
+      </ol>
+    </div>
+  </div>
+  <h2>Where it goes</h2>
+  <p>Recordings are saved as 32-bit float WAV files in <span class="path">Documents/Sonic DNA/Bounces</span>, named
+    <span class="path">&lt;label&gt;-&lt;YYYYMMDD-HHMMSS&gt;.wav</span>, with their receipt and proof next to them.
+    <span class="ui">Show in folder</span> opens that folder with the latest file selected.</p>
+  <h2>Stamp a file you already exported</h2>
+  <p>Click <span class="ui">Stamp a file...</span> and pick the exported bounce. The receipt and proof are saved next to it.</p>
+  <h2>Track it in the app</h2>
+  <p>Plugin stamps are complete proofs. To watch them turn <span class="st g">Proven</span>, open the app and use
+    <span class="ui">Add existing receipt...</span> with the receipt next to the bounce.</p>
+  <div class="callout warn">If the status warns that <i>the disk could not keep up</i>, some audio was not recorded. Stamp an exported bounce
+    instead, or free up the disk and record again.</div>
+  <div class="callout">Receipts and proofs from the plugin are byte-for-byte the same format as the app's. Either one can check the other's.</div>
+  <div class="pfoot"><span>Sonic DNA User Guide &middot; Version 1.0.0</span><span>7</span></div>
+</section>
+
+<!-- 8 SETTINGS -->
+<section class="pg">
+  <div class="eyebrow">SETTINGS</div>
+  <h1>Skins, size, updates</h1>
+  <div class="rule"></div>
+  <div class="cols">
+    <div class="col c50"><figure><img src="img/settings.jpg" alt=""><figcaption>Settings (the gear button).</figcaption></figure></div>
+    <div class="col">
+      <h3>Skins</h3>
+      <p>Ten looks, from the default <b>Midnight glass</b> to light skins like <b>Original</b>, <b>Mono ink</b> and <b>Ocean frost</b>.
+        Your skin applies to the app <b>and</b> the plugin (an open plugin window follows within a couple of seconds).
+        On Windows the title bar follows too.</p>
+      <p><b>VIP gold</b> is the Founders-only skin: it unlocks when you load an <b>ACAS Founders pass</b>
+        (<span class="ui">Load Founders pass...</span>).</p>
+      <h3>Text size</h3>
+      <p>100 %, 125 % or 150 %.</p>
+      <h3>Window</h3>
+      <p><b>Compact card</b> or <b>Expanded</b>. Sonic DNA also switches by itself when you make the window wide or narrow, and remembers your choice.</p>
+      <h3>Reduce motion</h3>
+      <p>Turns off the shimmer and sparkle animation.</p>
+    </div>
+  </div>
+  <h2>Updates</h2>
+  <div class="cols">
+    <div class="col">
+      <p>With <b>Check for updates automatically</b> on (the default), Sonic DNA looks for a new version at most once a day.
+        <span class="ui">Check now</span> checks straight away.</p>
+      <p>A new version is downloaded in the background and checked before it is kept: the update information must carry a valid
+        ACAS signature, and the installer's size and SHA-256 fingerprint must match. Nothing installs without your click.</p>
+    </div>
+    <div class="col">
+      <table>
+        <tr><td>Windows</td><td class="wrap"><span class="ui">Restart to update</span> closes Sonic DNA, installs the new version (app and VST3) and reopens it.</td></tr>
+        <tr><td>Mac</td><td class="wrap"><span class="ui">Install update</span> opens the checked installer package; follow it as on first install.</td></tr>
+      </table>
+      <p class="dim">Quit your DAW before updating so the plugin can be replaced too.</p>
+    </div>
+  </div>
+  <div class="pfoot"><span>Sonic DNA User Guide &middot; Version 1.0.0</span><span>8</span></div>
+</section>
+
+<!-- 9 SAFE -->
+<section class="pg">
+  <div class="eyebrow">YOUR PROOFS</div>
+  <h1>Keeping your proofs safe</h1>
+  <div class="rule"></div>
+  <p class="lead">A stamp is only as good as the three things you keep: the <b>files</b>, the <b>receipt</b> and its <b>.ots proof</b>.
+    Sonic DNA has no cloud copy of them.</p>
+  <ol class="steps">
+    <li><b>Keep the exact files.</b> Archive the version you stamped. A re-export, even with identical settings, has a different fingerprint.</li>
+    <li><b>Keep the receipt and proof together</b>, next to the files. If you move them, move all of them and use <span class="ui">Add existing receipt...</span> again.</li>
+    <li><b>Back them up</b> like your masters: an external drive, a cloud folder, or both. Wait until the stamp is <span class="st g">Proven</span>
+      before you archive, so the backup holds the finished proof.</li>
+    <li><b>Don't edit the receipt.</b> Any change to it, even a space, makes the proof invalid.</li>
+  </ol>
+  <h2>Checking a proof without Sonic DNA</h2>
+  <p>The <span class="path">.ots</span> file is a standard OpenTimestamps proof of the receipt file. To check it independently:</p>
+  <ul>
+    <li>Go to <b>opentimestamps.org</b>, drop the <span class="path">.ots</span> proof and the <span class="path">.sonicdna.json</span> receipt: it shows the Bitcoin block and time.</li>
+    <li>Then compare the SHA-256 of your files with the hashes listed in the receipt (it is plain JSON). Any SHA-256 tool works.</li>
+  </ul>
+  <p>Inside Sonic DNA, <span class="ui">Verify selected</span> does both steps for you and checks the block on two independent explorers
+    (blockstream.info and mempool.space). No Bitcoin node or wallet is needed.</p>
+  <h2>What goes over the internet</h2>
+  <table>
+    <tr><td>Stamping</td><td class="wrap">A 32-byte random-looking fingerprint to the public OpenTimestamps calendars. No audio, no file names, no account.</td></tr>
+    <tr><td>Confirmations</td><td class="wrap">The proof asks only the known calendars named in it for the Bitcoin part.</td></tr>
+    <tr><td>Verify</td><td class="wrap">Looks up the block on blockstream.info and mempool.space.</td></tr>
+    <tr><td>Updates</td><td class="wrap">Reads the signed update information from GitHub. No personal data.</td></tr>
+  </table>
+  <div class="pfoot"><span>Sonic DNA User Guide &middot; Version 1.0.0</span><span>9</span></div>
+</section>
+
+<!-- 10 FAQ -->
+<section class="pg">
+  <div class="eyebrow">HELP</div>
+  <h1>FAQ, requirements, support and legal</h1>
+  <div class="rule"></div>
+  <h3>Is Sonic DNA really free?</h3>
+  <p>Yes. No account, no sign-up, no time limit, no fees. The public OpenTimestamps calendars pay for the Bitcoin transactions.</p>
+  <h3>Does it protect my copyright?</h3>
+  <p>No. It proves <b>when</b> exact files existed, not who made them or who owns them. It is supporting evidence of a date.
+    For legal protection, register your work with your copyright office or PRO.</p>
+  <h3>Do I need Bitcoin, a wallet or crypto?</h3>
+  <p>No. Bitcoin is only used as a public clock. You never buy, hold or send anything.</p>
+  <h3>Why is it still "Waiting" after an hour?</h3>
+  <p>The calendars batch stamps into a Bitcoin transaction; that usually takes 1&ndash;6 hours, sometimes longer. Click <span class="ui">Check for confirmations</span> later.</p>
+  <h3>"No timestamp calendar answered"?</h3>
+  <p>Sonic DNA could not reach the internet or the calendars. Check the connection (and any firewall) and stamp again.</p>
+  <h3>I re-exported my track and it shows as changed.</h3>
+  <p>A new export is new bytes. Stamp the new file as a new version; the old stamp still proves the old file.</p>
+  <h2>System requirements</h2>
+  <table>
+    <tr><td>Windows</td><td class="wrap">Windows 10 or 11, 64-bit. App + VST3 host for the plugin.</td></tr>
+    <tr><td>Mac app</td><td class="wrap">Apple silicon, macOS 15 or later.</td></tr>
+    <tr><td>Mac plugin</td><td class="wrap">VST3 and Audio Unit, universal (Apple silicon and Intel), macOS 11 or later.</td></tr>
+    <tr><td>Internet needed for</td><td class="wrap">Stamping, confirmations, verifying and update checks.</td></tr>
+  </table>
+  <div class="cols">
+    <div class="col card"><h3>Support</h3><p>Email <b>hello@acasintelligence.com</b>. Include your Sonic DNA version, Windows or macOS, and for the plugin your DAW and its version.</p></div>
+    <div class="col card"><h3>Legal</h3><p>Terms of use (EULA): <b>acasintelligence.com/eula</b><br>Privacy policy: <b>acasintelligence.com/privacy</b><br>No analytics, telemetry or tracking.</p></div>
+  </div>
+  <p class="dim" style="margin-top:12px">Sonic DNA, Version 1.0.0. &copy; 2026 ACAS Tools. Uses OpenTimestamps (open source).
+    VST is a registered trademark of Steinberg Media Technologies GmbH. Audio Unit, Logic Pro, GarageBand and macOS are trademarks of Apple Inc.
+    Bitcoin is used here only as a public timestamp; nothing in this guide is financial advice.</p>
+  <div class="pfoot"><span>Sonic DNA User Guide &middot; Version 1.0.0</span><span>10</span></div>
+</section>
+
+</body>
+</html>
