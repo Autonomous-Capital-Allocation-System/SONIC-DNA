@@ -97,3 +97,42 @@ def test_corrupt_history_is_set_aside(tmp_path):
     p.write_text("{not json")
     s = Store(p)
     assert s.entries == [] and (tmp_path / "history.json.corrupt").exists()
+
+
+def test_card_view_expands_and_remembers(qapp, project, tmp_path):
+    store = Store(tmp_path / "data" / "h.json")
+    w = MainWindow(store, synchronous=True)
+    assert not w.expanded and w.panel_wrap.isHidden()
+    w.enqueue([project])
+    assert w.recent_box.count() == 1  # the new stamp shows on the card
+    w.btn_show_all.click()
+    assert w.expanded and not w.panel_wrap.isHidden()
+    assert MainWindow(store, synchronous=True).expanded
+    w.set_expanded(False)
+    assert not MainWindow(store, synchronous=True).expanded
+
+
+def test_skins_text_size_and_filters(qapp, project, tmp_path):
+    from desktop import skins
+
+    store = Store(tmp_path / "data" / "h.json")
+    w = MainWindow(store, synchronous=True)
+    assert w.skin_id == skins.DEFAULT == "02"
+    for sid in skins.PUBLIC:
+        w.set_skin(sid)
+        assert w.skin_id == sid and skins.SKINS[sid].c2 in w.styleSheet()
+    w.set_skin("nope")
+    assert w.skin_id == skins.PUBLIC[-1]
+    w.set_text_scale(1.5)
+    assert "font-size: 20px" in w.styleSheet()  # 13px body text at 150%
+    dlg = w.open_settings()
+    assert dlg.tiles["06"].locked and not dlg.tiles["06"].isEnabled()
+    w.enqueue([project])
+    w.set_filter("confirmed")
+    assert w.table.isRowHidden(0)
+    w.set_filter("pending")
+    assert not w.table.isRowHidden(0)
+    w.search.setText("zzz")
+    assert w.table.isRowHidden(0)
+    w2 = MainWindow(store, synchronous=True)
+    assert w2.text_scale == 1.5 and w2.skin_id == skins.PUBLIC[-1]

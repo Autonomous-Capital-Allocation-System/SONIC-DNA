@@ -124,31 +124,44 @@ def test_invalid_shared_pass_is_not_overwritten_by_migration(test_key, tmp_path,
     assert (isolated_founders_dir / founders.PASS_FILE).read_text() == "junk"
 
 
-def test_founders_gold_look_menu_toggle_and_persistence(qapp, test_key, tmp_path):
+def test_founders_vip_skin_menu_toggle_and_persistence(qapp, test_key, tmp_path):
     data = tmp_path / "data"
     w = MainWindow(Store(data / "history.json"), synchronous=True)
     w.set_gold_look(True)  # not a Founder yet: ignored
-    assert not w.gold_look and not (data / "settings.json").exists()
+    w.set_skin("06")  # nor can the skin be picked directly
+    assert not w.gold_look and w.skin_id == "02" and not (data / "settings.json").exists()
     good = tmp_path / "pass.acasperk"
     good.write_text(token(FOUNDER))
     w.load_founders_pass(good)
+    w.set_skin("09")
     labels = [a.text() for a in w.founder_menu().actions()]
-    assert labels == ["Open Founders lounge", "Founders gold look on"]
-    next(a for a in w.founder_menu().actions() if a.text() == "Founders gold look on").trigger()
-    assert w.gold_look and "#e8b04a" in w.styleSheet()
-    assert [a.text() for a in w.founder_menu().actions()][1] == "Founders gold look off"
+    assert labels == ["Open Founders lounge", "Founders VIP skin on"]
+    next(a for a in w.founder_menu().actions() if a.text() == "Founders VIP skin on").trigger()
+    assert w.gold_look and w.skin_id == "06" and "#a86b12" in w.styleSheet()
+    assert [a.text() for a in w.founder_menu().actions()][1] == "Founders VIP skin off"
     # remembered in the app's settings (not in receipts), restored on the next start
-    assert json.loads((data / "settings.json").read_text())["founders_gold"] is True
+    assert json.loads((data / "settings.json").read_text())["skin"] == "06"
     w2 = MainWindow(Store(data / "history.json"), synchronous=True)
-    assert w2.gold_look and "#e8b04a" in w2.styleSheet()
-    w2.set_gold_look(False)
-    assert not w2.gold_look and w2.styleSheet() == ""
-    assert MainWindow(Store(data / "history.json"), synchronous=True).gold_look is False
+    assert w2.gold_look and w2.skin_id == "06"
+    w2.set_gold_look(False)  # back to the skin used before
+    assert not w2.gold_look and w2.skin_id == "09"
+    assert MainWindow(Store(data / "history.json"), synchronous=True).skin_id == "09"
 
 
-def test_gold_setting_without_a_pass_stays_teal(qapp, tmp_path):
+def test_vip_skin_without_a_pass_falls_back_to_default(qapp, tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "settings.json").write_text(json.dumps({"skin": "06", "founders_gold": True}))
+    w = MainWindow(Store(data / "history.json"), synchronous=True)
+    assert w.founder_number is None and not w.gold_look and w.skin_id == "02"
+
+
+def test_legacy_gold_setting_becomes_the_vip_skin(qapp, test_key, tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     (data / "settings.json").write_text(json.dumps({"founders_gold": True}))
+    good = tmp_path / "pass.acasperk"
+    good.write_text(token(FOUNDER))
+    founders.install(good)
     w = MainWindow(Store(data / "history.json"), synchronous=True)
-    assert w.founder_number is None and not w.gold_look and w.styleSheet() == ""
+    assert w.founder_number == 1 and w.skin_id == "06"

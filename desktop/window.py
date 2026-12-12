@@ -1,4 +1,8 @@
-"""Sonic DNA main window: drop a track or project, get a Bitcoin-anchored receipt."""
+"""Sonic DNA main window: drop a track or project, get a Bitcoin-anchored receipt.
+
+Layout (approved 2026-12-12): a compact "contact card" by default (logo, drop/stamp panel, last
+three stamps). Expand (button, "Show all", or dragging the window wider) adds the full stamp list
+beside the card. Ten skins; "06" Founders VIP gold (with a shimmer) is for verified Founders only."""
 
 from __future__ import annotations
 
@@ -9,29 +13,40 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import QThread, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QMainWindow, QMenu, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget,
 )
 
 import sonicdna as engine
-from desktop import egg, founders, theme
+from desktop import egg, founders, skins, theme
+from desktop.logo import HelixMark
 from desktop.store import Settings, Store
-from desktop.theme import COLORS
+from desktop.widgets import AppearanceDialog, Shimmer, SkinBackground, line_icon
 
-GOLD_SETTING = "founders_gold"
+GOLD_SETTING = "founders_gold"  # legacy (0.2.x): True meant the gold look; now the "06" skin
+SKIN_SETTING = "skin"
+SCALE_SETTING = "text_scale"
+EXPANDED_SETTING = "expanded"
+MOTION_SETTING = "reduce_motion"
 
 AUTO_CHECK_MS = 30 * 60 * 1000
+CARD_WIDTH = 440
+EXPANDED_SIZE = (1240, 800)
+COMPACT_SIZE = (460, 800)
+EXPAND_AT, COLLAPSE_BELOW = 980, 880  # dragging the window wider/narrower switches the view
+RECENT = 3
 
-STATUS = {  # status -> (short text, colour key)
-    "pending": ("Waiting for Bitcoin", "amber"),
-    "confirmed": ("Proven", "green"),
-    "unreachable": ("In Bitcoin, explorers offline", "blue"),
-    "changed": ("Files changed since stamp", "red"),
-    "tampered": ("Receipt edited: proof invalid", "red"),
-    "bad_block": ("Bitcoin check FAILED", "red"),
-    "missing": ("Receipt file missing", "muted"),
+STATUS = {  # status -> (table text, short text, colour key)
+    "pending": ("Waiting for Bitcoin", "Waiting", "amber"),
+    "confirmed": ("Proven", "Proven", "green"),
+    "unreachable": ("In Bitcoin, explorers offline", "Explorers offline", "blue"),
+    "changed": ("Files changed since stamp", "Changed", "red"),
+    "tampered": ("Receipt edited: proof invalid", "Invalid", "red"),
+    "bad_block": ("Bitcoin check FAILED", "Check failed", "red"),
+    "missing": ("Receipt file missing", "Missing", "muted"),
 }
 
 
@@ -54,14 +69,16 @@ class Worker(QThread):
 
 
 class DropZone(QFrame):
+    """The glass stamp panel. The whole window also accepts drops (see MainWindow.dropEvent)."""
+
     dropped = Signal(list)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setObjectName("dropZone")
+        self.setObjectName("glass")
         self.setAcceptDrops(True)
 
-    def _hover(self, on: bool) -> None:
+    def set_hover(self, on: bool) -> None:
         self.setProperty("hover", "true" if on else "false")
         self.style().unpolish(self)
         self.style().polish(self)
@@ -69,13 +86,13 @@ class DropZone(QFrame):
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls() and any(u.isLocalFile() for u in event.mimeData().urls()):
             event.acceptProposedAction()
-            self._hover(True)
+            self.set_hover(True)
 
     def dragLeaveEvent(self, event) -> None:
-        self._hover(False)
+        self.set_hover(False)
 
     def dropEvent(self, event) -> None:
-        self._hover(False)
+        self.set_hover(False)
         paths = [Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile()]
         if paths:
             event.acceptProposedAction()
@@ -92,24 +109,21 @@ def _local_time(utc_text: str | None) -> str:
         return utc_text
 
 
-class HelixLogo(QLabel):
-    clicked = Signal()
+def _rgba(hex_colour: str, alpha: float) -> str:
+    c = QColor(hex_colour)
+    return f"rgba({c.red()}, {c.green()}, {c.blue()}, {alpha})"
+
+
+class Card(QWidget):
+    """The card column; keeps the VIP shimmer overlay sized to it."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        logo = Path(__file__).resolve().parent.parent / "assets" / "SonicDNA_logo.png"
-        pix = QPixmap(str(logo)) if logo.exists() else QPixmap()
-        if pix.isNull():
-            self.setText("🧬")
-        else:
-            self.setPixmap(pix.scaled(44, 44, Qt.AspectRatioMode.KeepAspectRatio,
-                                      Qt.TransformationMode.SmoothTransformation))
-        self.setFixedSize(48, 48)
+        self.shimmer = Shimmer(self)
 
-    def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit()
-        super().mousePressEvent(event)
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.shimmer.setGeometry(self.rect())
 
 
 class MainWindow(QMainWindow):
@@ -117,14 +131,20 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.store = store or Store()
         self.settings = Settings(self.store.path.parent / "settings.json")
-        self.gold_look = False
         self.synchronous = synchronous  # tests run work inline instead of on threads
         self._queue: list[Path] = []
         self._worker: Worker | None = None
         self._busy = False
+        self._switching = False
         self._helix_counter = egg.ClickCounter()
+        self.founder_number: int | None = None
+        self.skin_id = skins.DEFAULT
+        self.expanded = bool(self.settings.get(EXPANDED_SETTING, False))
         self.setWindowTitle("Sonic DNA - ACAS Tools")
+        self.setAcceptDrops(True)
         self._build()
+        self._show_founder(founders.load_saved(self.store.path.parent))
+        self.set_expanded(self.expanded, resize=False, save=False)
         self.refresh()
         self.timer = QTimer(self)
         self.timer.timeout.connect(lambda: self.check_pending(auto=True))
@@ -135,79 +155,137 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ UI
     def _build(self) -> None:
-        root = QWidget(objectName="root")
-        outer = QVBoxLayout(root)
+        self.bg = SkinBackground()
+        outer = QHBoxLayout(self.bg)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        body = QVBoxLayout()
-        body.setContentsMargins(28, 24, 28, 18)
-        body.setSpacing(16)
-        outer.addLayout(body, 1)
 
-        head = QVBoxLayout()
-        head.setSpacing(2)
-        head.addWidget(QLabel("SONIC DNA", objectName="brand"))
-        head.addWidget(QLabel("by ACAS Tools  |  proof your music existed, anchored in Bitcoin", objectName="brandSub"))
+        # ---- the card
+        self.card = Card()
+        card_lay = QVBoxLayout(self.card)
+        card_lay.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body_w = QWidget(objectName="cardBody")
+        body = QVBoxLayout(body_w)
+        body.setContentsMargins(24, 16, 24, 12)
+        body.setSpacing(10)
+        scroll.setWidget(body_w)
+        card_lay.addWidget(scroll)
+        self.card.shimmer.raise_()
+
         top = QHBoxLayout()
-        top.setSpacing(14)
-        self.helix = HelixLogo()
-        self.helix.clicked.connect(self._helix_clicked)
-        top.addWidget(self.helix, 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addLayout(head, 1)
-        self.founder_badge = QPushButton(objectName="founderBadge")
-        self.founder_badge.setToolTip("ACAS Founder. Click for the Founders lounge and the Founders gold look.")
-        self.founder_badge.clicked.connect(self._show_founder_menu)
-        self.founder_badge.setStyleSheet(
-            "QPushButton#founderBadge { color: #1a1205; font-weight: 800; letter-spacing: 2px; border: 0;"
-            " border-radius: 12px; padding: 6px 14px;"
-            " background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #c9902a, stop:1 #ffc65c); }")
-        self.founder_load = QPushButton("Founders pass...")
+        self.btn_settings = QPushButton(objectName="icon")
+        self.btn_settings.setFixedSize(44, 44)
+        self.btn_settings.setToolTip("Settings: skins, text size, window")
+        self.btn_settings.setAccessibleName("Settings")
+        self.btn_settings.clicked.connect(self.open_settings)
+        self.founder_load = QPushButton("Founders pass", objectName="link")
         self.founder_load.setToolTip("ACAS Founder? Load your .acasperk file to show your badge.")
         self.founder_load.clicked.connect(self._pick_founders_pass)
-        top.addWidget(self.founder_badge, 0, Qt.AlignmentFlag.AlignVCenter)
-        top.addWidget(self.founder_load, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.btn_expand = QPushButton(objectName="icon")
+        self.btn_expand.setFixedSize(44, 44)
+        self.btn_expand.clicked.connect(lambda: self.set_expanded(not self.expanded))
+        top.addWidget(self.btn_settings)
+        top.addStretch(1)
+        top.addWidget(self.founder_load)
+        top.addStretch(1)
+        top.addWidget(self.btn_expand)
         body.addLayout(top)
-        self._show_founder(founders.load_saved(self.store.path.parent))
+
+        self.helix = HelixMark(112)
+        self.helix.clicked.connect(self._helix_clicked)
+        body.addWidget(self.helix, 0, Qt.AlignmentFlag.AlignHCenter)
+        wordmark = QLabel("SONIC DNA", objectName="wordmark")
+        body.addWidget(wordmark, 0, Qt.AlignmentFlag.AlignHCenter)
+        body.addWidget(QLabel("Proof your music existed, anchored in Bitcoin", objectName="tagline"),
+                       0, Qt.AlignmentFlag.AlignHCenter)
+        self.founder_badge = QPushButton(objectName="founderBadge")
+        self.founder_badge.setToolTip("ACAS Founder. Click for the Founders lounge and the Founders VIP skin.")
+        self.founder_badge.clicked.connect(self._show_founder_menu)
+        body.addWidget(self.founder_badge, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.drop = DropZone()
         self.drop.dropped.connect(self.enqueue)
         dz = QVBoxLayout(self.drop)
-        dz.setContentsMargins(28, 26, 28, 24)
-        dz.setSpacing(10)
-        dz.addWidget(QLabel("Drop a track, stem, preset or whole project folder here", objectName="dropTitle"),
+        dz.setContentsMargins(16, 16, 16, 16)
+        dz.setSpacing(8)
+        dz.addWidget(QLabel("Drop a bounce, stem, preset or folder", objectName="dropTitle"),
                      alignment=Qt.AlignmentFlag.AlignHCenter)
-        dz.addWidget(QLabel("Your audio never leaves this computer. Only a 32-byte fingerprint is sent to be timestamped.",
-                            objectName="muted"), alignment=Qt.AlignmentFlag.AlignHCenter)
+        sub = QLabel("Your audio never leaves this computer. Only a 32-byte fingerprint is timestamped.",
+                     objectName="muted")
+        sub.setWordWrap(True)
+        sub.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        dz.addWidget(sub)
+        self.label_edit = QLineEdit(placeholderText="Label (optional), e.g. Midnight Drive, master v2")
+        self.label_edit.setAccessibleName("Label for the next stamp")
+        dz.addWidget(self.label_edit)
         row = QHBoxLayout()
-        row.setSpacing(10)
-        self.label_edit = QLineEdit(placeholderText="Label (optional), e.g. Midnight Drive - mixdown v3")
-        self.btn_file = QPushButton("Choose file...")
-        self.btn_folder = QPushButton("Choose folder...")
+        row.setSpacing(8)
+        self.btn_file = QPushButton("Choose file and stamp", objectName="primary")
+        self.btn_folder = QPushButton("Folder...")
+        self.btn_folder.setToolTip("Stamp a whole project folder")
         self.btn_file.clicked.connect(self._pick_file)
         self.btn_folder.clicked.connect(self._pick_folder)
-        row.addWidget(self.label_edit, 1)
-        row.addWidget(self.btn_file)
+        row.addWidget(self.btn_file, 1)
         row.addWidget(self.btn_folder)
-        dz.addSpacing(6)
         dz.addLayout(row)
         body.addWidget(self.drop)
 
-        hist_head = QHBoxLayout()
-        hist_head.addWidget(QLabel("Your stamps", objectName="section"))
-        hist_head.addStretch(1)
+        rh = QHBoxLayout()
+        rh.addWidget(QLabel("Recent stamps", objectName="section"))
+        rh.addStretch(1)
+        self.btn_show_all = QPushButton("Show all", objectName="link")
+        self.btn_show_all.clicked.connect(lambda: self.set_expanded(True))
+        rh.addWidget(self.btn_show_all)
+        body.addLayout(rh)
+        self.recent_box = QVBoxLayout()
+        self.recent_box.setSpacing(8)
+        body.addLayout(self.recent_box)
+        body.addStretch(1)
+        self.status = QLabel("Ready.", objectName="muted")
+        self.status.setWordWrap(True)
+        body.addWidget(self.status)
+        note = QLabel("Proves when exact files existed, not who made them or who owns the copyright.",
+                      objectName="muted")
+        note.setWordWrap(True)
+        body.addWidget(note)
+        outer.addWidget(self.card)
+
+        # ---- the expanded panel
+        self.panel = QFrame(objectName="glass")
+        self.panel.setMinimumWidth(380)
+        pl = QVBoxLayout(self.panel)
+        pl.setContentsMargins(20, 18, 20, 16)
+        pl.setSpacing(12)
+        ph = QHBoxLayout()
+        ph.addWidget(QLabel("All stamps", objectName="title"))
+        self.counts = QLabel("", objectName="muted")
+        ph.addWidget(self.counts)
+        ph.addStretch(1)
         self.btn_check = QPushButton("Check for confirmations", objectName="primary")
-        self.btn_verify = QPushButton("Verify selected")
-        self.btn_reveal = QPushButton("Show in folder")
-        self.btn_import = QPushButton("Add existing receipt...")
-        self.btn_remove = QPushButton("Remove from list")
         self.btn_check.clicked.connect(lambda: self.check_pending(auto=False))
-        self.btn_verify.clicked.connect(self.verify_selected)
-        self.btn_reveal.clicked.connect(self.reveal_selected)
-        self.btn_import.clicked.connect(self._pick_receipt)
-        self.btn_remove.clicked.connect(self.remove_selected)
-        for b in (self.btn_import, self.btn_remove, self.btn_reveal, self.btn_verify, self.btn_check):
-            hist_head.addWidget(b)
-        body.addLayout(hist_head)
+        ph.addWidget(self.btn_check)
+        pl.addLayout(ph)
+
+        fr = QHBoxLayout()
+        fr.setSpacing(8)
+        self.search = QLineEdit(placeholderText="Search by label or item")
+        self.search.setAccessibleName("Search stamps")
+        self.search.textChanged.connect(lambda _: self._apply_filter())
+        fr.addWidget(self.search, 1)
+        self.filter = "all"
+        self.filter_buttons: dict[str, QPushButton] = {}
+        for key, text in (("all", "All"), ("confirmed", "Proven"), ("pending", "Waiting")):
+            b = QPushButton(text, objectName="filter")
+            b.setCheckable(True)
+            b.setChecked(key == "all")
+            b.clicked.connect(lambda _=False, k=key: self.set_filter(k))
+            self.filter_buttons[key] = b
+            fr.addWidget(b)
+        pl.addLayout(fr)
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Label", "Item", "Files", "Stamped", "Status"])
@@ -224,24 +302,94 @@ class MainWindow(QMainWindow):
             hh.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         self.table.itemSelectionChanged.connect(self._update_buttons)
         self.table.doubleClicked.connect(lambda _: self.verify_selected())
-        body.addWidget(self.table, 1)
+        pl.addWidget(self.table, 1)
 
-        body.addWidget(QLabel("Sonic DNA proves when exact files existed. It does not prove who made them or who owns the copyright.",
-                              objectName="muted"))
+        ar = QHBoxLayout()
+        ar.setSpacing(8)
+        self.btn_verify = QPushButton("Verify selected")
+        self.btn_reveal = QPushButton("Show in folder")
+        self.btn_import = QPushButton("Add existing receipt...")
+        self.btn_remove = QPushButton("Remove from list")
+        self.btn_verify.clicked.connect(self.verify_selected)
+        self.btn_reveal.clicked.connect(self.reveal_selected)
+        self.btn_import.clicked.connect(self._pick_receipt)
+        self.btn_remove.clicked.connect(self.remove_selected)
+        for b in (self.btn_verify, self.btn_reveal, self.btn_import):
+            ar.addWidget(b)
+        ar.addStretch(1)
+        ar.addWidget(self.btn_remove)
+        pl.addLayout(ar)
 
-        bar = QFrame(objectName="statusBar")
-        bl = QHBoxLayout(bar)
-        bl.setContentsMargins(28, 8, 28, 8)
-        self.status = QLabel("Ready.", objectName="muted")
-        bl.addWidget(self.status)
-        outer.addWidget(bar)
-        self.setCentralWidget(root)
-        self.setMinimumSize(900, 600)
+        self.panel_wrap = QWidget()
+        pw = QVBoxLayout(self.panel_wrap)
+        pw.setContentsMargins(0, 16, 16, 16)
+        pw.addWidget(self.panel)
+        outer.addWidget(self.panel_wrap, 1)
+        self.setCentralWidget(self.bg)
+
+    # ------------------------------------------------------------------ view: compact / expanded
+    def set_expanded(self, on: bool, resize: bool = True, save: bool = True) -> None:
+        self._switching = True
+        try:
+            self.expanded = bool(on)
+            self.panel_wrap.setVisible(self.expanded)
+            if self.expanded:
+                self.card.setFixedWidth(CARD_WIDTH)
+                self.setMinimumSize(CARD_WIDTH + 400, 640)
+            else:
+                self.card.setMinimumWidth(400)
+                self.card.setMaximumWidth(16777215)
+                self.setMinimumSize(400, 600)
+            self.btn_expand.setToolTip("Back to the compact card" if self.expanded else "Expand: show all stamps")
+            self.btn_expand.setAccessibleName(self.btn_expand.toolTip())
+            self.btn_show_all.setVisible(not self.expanded)
+            self._paint_icons()
+            if resize:
+                w, h = EXPANDED_SIZE if self.expanded else COMPACT_SIZE
+                self.resize(w, max(h, self.height()) if self.isVisible() else h)
+            if save:
+                self.settings.set(EXPANDED_SETTING, self.expanded)
+        finally:
+            self._switching = False
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self._switching or not self.isVisible():
+            return
+        w = event.size().width()
+        if not self.expanded and w >= EXPAND_AT:
+            self.set_expanded(True, resize=False)
+        elif self.expanded and w < COLLAPSE_BELOW:
+            self.set_expanded(False, resize=False)
+
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls() and any(u.isLocalFile() for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+            self.drop.set_hover(True)
+
+    def dragLeaveEvent(self, event) -> None:
+        self.drop.set_hover(False)
+
+    def dropEvent(self, event) -> None:
+        self.drop.set_hover(False)
+        paths = [Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile()]
+        if paths:
+            event.acceptProposedAction()
+            self.enqueue(paths)
+
+    # ------------------------------------------------------------------ data -> UI
+    @property
+    def skin(self) -> skins.Skin:
+        return skins.SKINS[self.skin_id]
+
+    def _status_colour(self, status: str) -> str:
+        key = STATUS.get(status, (status, status, "muted"))[2]
+        return self.skin.muted if key == "muted" else self.skin.status[key]
 
     def refresh(self) -> None:
         self.table.setRowCount(len(self.store.entries))
         for row, e in enumerate(self.store.entries):
-            text, colour = STATUS.get(e["status"], (e["status"], "muted"))
+            text = STATUS.get(e["status"], (e["status"],))[0]
             tip = ""
             if e["status"] == "confirmed" and e.get("block_time"):
                 when = dt.datetime.fromtimestamp(e["block_time"], dt.timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M")
@@ -255,9 +403,73 @@ class MainWindow(QMainWindow):
                 item.setData(Qt.ItemDataRole.UserRole, e["receipt"])
                 item.setToolTip(tip or e["receipt"])
                 if col == 4:
-                    item.setForeground(QColor(COLORS[colour]))
+                    item.setForeground(QColor(self._status_colour(e["status"])))
                 self.table.setItem(row, col, item)
+        waiting = len(self.store.awaiting_bitcoin())
+        proven = sum(e["status"] == "confirmed" for e in self.store.entries)
+        n = len(self.store.entries)
+        self.counts.setText(f"{n} stamp{'s' if n != 1 else ''}  ·  {proven} proven  ·  {waiting} waiting")
+        self._refresh_recent()
+        self._apply_filter()
         self._update_buttons()
+
+    def _refresh_recent(self) -> None:
+        while self.recent_box.count():
+            item = self.recent_box.takeAt(0)
+            old = item.widget()
+            if old:
+                old.hide()  # removed rows must not linger on screen until Qt deletes them
+                old.setParent(None)
+                old.deleteLater()
+        entries = self.store.entries[:RECENT]
+        if not entries:
+            empty = QLabel("Nothing stamped yet. Your stamps will show up here.", objectName="muted")
+            empty.setWordWrap(True)
+            self.recent_box.addWidget(empty)
+            return
+        for e in entries:
+            self.recent_box.addWidget(self._recent_row(e))
+
+    def _recent_row(self, e: dict) -> QFrame:
+        frame = QFrame(objectName="row")
+        lay = QHBoxLayout(frame)
+        lay.setContentsMargins(14, 10, 12, 10)
+        lay.setSpacing(10)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        name = QLabel(e.get("label") or e.get("item", ""), objectName="rowName")
+        name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        name.setToolTip(e.get("item_path", ""))
+        if e["status"] == "confirmed" and e.get("block_height"):
+            when = dt.datetime.fromtimestamp(e["block_time"], dt.timezone.utc).astimezone().strftime("%b %d, %H:%M") \
+                if e.get("block_time") else ""
+            meta = f"Block {e['block_height']}  ·  {when}"
+        else:
+            files = e.get("files", "")
+            meta = f"{files} file{'s' if files != 1 else ''}  ·  stamped {_local_time(e.get('stamped_utc'))}"
+        col.addWidget(name)
+        col.addWidget(QLabel(meta, objectName="rowMeta"))
+        lay.addLayout(col, 1)
+        colour = self._status_colour(e["status"])
+        pill = QLabel(STATUS.get(e["status"], (e["status"], e["status"]))[1], objectName="pill")
+        pill.setStyleSheet(f"QLabel#pill {{ background: {_rgba(colour, 0.16)}; color: {colour}; }}")
+        lay.addWidget(pill, 0, Qt.AlignmentFlag.AlignVCenter)
+        return frame
+
+    def set_filter(self, key: str) -> None:
+        self.filter = key
+        for k, b in self.filter_buttons.items():
+            b.setChecked(k == key)
+        self._apply_filter()
+
+    def _apply_filter(self) -> None:
+        q = self.search.text().strip().lower()
+        for row, e in enumerate(self.store.entries):
+            hay = f"{e.get('label') or ''} {e.get('item', '')}".lower()
+            ok = (not q or q in hay) and (
+                self.filter == "all" or (self.filter == "confirmed" and e["status"] == "confirmed")
+                or (self.filter == "pending" and e["status"] == "pending"))
+            self.table.setRowHidden(row, not ok)
 
     def _selected(self) -> dict | None:
         rows = self.table.selectionModel().selectedRows()
@@ -434,6 +646,74 @@ class MainWindow(QMainWindow):
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(target.parent)))
 
+
+    # ------------------------------------------------------------ Skins + settings
+    @property
+    def text_scale(self) -> float:
+        v = self.settings.get(SCALE_SETTING, 1.0)
+        return v if v in theme.TEXT_SCALES else 1.0
+
+    @property
+    def reduce_motion(self) -> bool:
+        return bool(self.settings.get(MOTION_SETTING, False))
+
+    @property
+    def gold_look(self) -> bool:
+        return self.skin_id == skins.FOUNDERS
+
+    def _wanted_skin(self) -> str:
+        wanted = self.settings.get(SKIN_SETTING)
+        if wanted is None and self.settings.get(GOLD_SETTING):  # 0.2.x Founders gold -> VIP skin
+            wanted = skins.FOUNDERS
+        return skins.resolve(wanted, self.founder_number is not None)
+
+    def set_skin(self, skin_id: str) -> None:
+        if skins.resolve(skin_id, self.founder_number is not None) != skin_id:
+            return  # unknown, or the Founders skin without a pass
+        self.settings.set(SKIN_SETTING, skin_id)
+        self._apply_look()
+
+    def set_text_scale(self, scale: float) -> None:
+        if scale in theme.TEXT_SCALES:
+            self.settings.set(SCALE_SETTING, scale)
+            self._apply_look(force=True)
+
+    def set_reduce_motion(self, on: bool) -> None:
+        self.settings.set(MOTION_SETTING, bool(on))
+        self._apply_look(force=True)
+
+    def _paint_icons(self) -> None:
+        colour = self.skin.text
+        self.btn_settings.setIcon(line_icon("gear", colour))
+        self.btn_expand.setIcon(line_icon("collapse" if self.expanded else "expand", colour))
+
+    def _apply_look(self, force: bool = False) -> None:
+        skin_id = self._wanted_skin()
+        if skin_id == self.skin_id and not force and getattr(self, "_look_applied", False):
+            return
+        self._look_applied = True
+        self.skin_id = skin_id
+        s = self.skin
+        self.setStyleSheet(theme.stylesheet(s, self.text_scale))
+        self.bg.set_skin(s)
+        self.helix.set_colours(s.gradient, None if s.light else s.c2)
+        self._paint_icons()
+        self.card.shimmer.set_active(s.founders and not self.reduce_motion and not self.synchronous)
+        self.refresh()
+
+    def open_settings(self) -> AppearanceDialog:
+        dlg = AppearanceDialog(self.skin_id, self.text_scale, self.expanded, self.reduce_motion,
+                               self.founder_number is not None, self)
+        dlg.set_skin(self.skin)
+        dlg.skin_chosen.connect(lambda sid: (self.set_skin(sid), dlg.set_skin(self.skin)))
+        dlg.scale_chosen.connect(self.set_text_scale)
+        dlg.expanded_chosen.connect(lambda on: self.set_expanded(on))
+        dlg.motion_chosen.connect(self.set_reduce_motion)
+        dlg.load_pass.connect(lambda: (dlg.accept(), self._pick_founders_pass()))
+        if not self.synchronous:
+            dlg.open()
+        return dlg
+
     # ------------------------------------------------------------ Founders
     def _show_founder(self, number: int | None) -> None:
         self.founder_number = number
@@ -444,11 +724,11 @@ class MainWindow(QMainWindow):
         self._apply_look()
 
     def founder_menu(self) -> QMenu:
-        """The badge's menu (verified Founders only): lounge link + gold look toggle."""
+        """The badge's menu (verified Founders only): lounge link + VIP skin toggle."""
         menu = QMenu(self)
         lounge = menu.addAction("Open Founders lounge")
         lounge.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(founders.LOUNGE_URL)))
-        gold = menu.addAction("Founders gold look off" if self.gold_look else "Founders gold look on")
+        gold = menu.addAction("Founders VIP skin off" if self.gold_look else "Founders VIP skin on")
         gold.triggered.connect(lambda: self.set_gold_look(not self.gold_look))
         return menu
 
@@ -459,19 +739,19 @@ class MainWindow(QMainWindow):
         menu.popup(self.founder_badge.mapToGlobal(self.founder_badge.rect().bottomLeft()))
 
     def set_gold_look(self, on: bool) -> None:
+        """Founders VIP skin on/off (off returns to the skin used before, else the default)."""
         if self.founder_number is None:
             return
+        if on:
+            if not self.gold_look:
+                self.settings.set("skin_before_vip", self.skin_id)
+            self.settings.set(SKIN_SETTING, skins.FOUNDERS)
+        else:
+            back = self.settings.get("skin_before_vip", skins.DEFAULT)
+            self.settings.set(SKIN_SETTING, back if back in skins.PUBLIC else skins.DEFAULT)
         self.settings.set(GOLD_SETTING, bool(on))
         self._apply_look()
-        self.set_status("Founders gold look on. Thank you for being here early." if on else "Founders gold look off.")
-
-    def _apply_look(self) -> None:
-        gold = self.founder_number is not None and bool(self.settings.get(GOLD_SETTING, False))
-        if gold == self.gold_look:
-            return
-        self.gold_look = gold
-        # A window-level sheet overrides the app's teal one; clearing it brings teal back.
-        self.setStyleSheet(theme.stylesheet(gold=True) if gold else "")
+        self.set_status("Founders VIP skin on. Thank you for being here early." if on else "Founders VIP skin off.")
 
     def load_founders_pass(self, path: Path) -> int | None:
         number = founders.install(path)
@@ -479,7 +759,7 @@ class MainWindow(QMainWindow):
             self.set_status("That file is not a valid ACAS Founders pass.")
         else:
             self._show_founder(number)
-            self.set_status(f"Welcome, Founder #{number:04d}.")
+            self.set_status(f"Welcome, Founder #{number:04d}. The Founders VIP skin is unlocked in Settings.")
         return number
 
     def _pick_founders_pass(self) -> None:

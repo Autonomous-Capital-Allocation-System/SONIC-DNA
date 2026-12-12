@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from desktop.theme import apply_theme  # noqa: E402
-from desktop.window import MainWindow  # noqa: E402
+from desktop.window import COMPACT_SIZE, EXPANDED_SIZE, MainWindow  # noqa: E402
 
 
 def main() -> int:
@@ -24,7 +24,7 @@ def main() -> int:
 
         app.setWindowIcon(QIcon(str(icon)))
     win = MainWindow()
-    win.resize(1040, 700)
+    win.resize(*(EXPANDED_SIZE if win.expanded else COMPACT_SIZE))
     win.show()
     return app.exec()
 
