@@ -1,5 +1,6 @@
 """Sonic DNA visual tokens: the ACAS Tools dark shell (same shapes as SURFACE) with a
-DNA-teal primary accent and the family blue as secondary."""
+DNA-teal primary accent and the family blue as secondary. Verified ACAS Founders can switch
+to the "Founders gold" accent; teal stays the default for everyone."""
 
 from __future__ import annotations
 
@@ -23,14 +24,32 @@ COLORS = {
     "disabled": "#4f5f6b",
 }
 
+# Founders gold: only the accent family changes, the dark shell and status colours stay.
+GOLD = {
+    "accent": "#e8b04a",
+    "accent_deep": "#c8922f",
+    "blue": "#ffd27a",
+    "popup_selected": "#3a2f16",
+}
+
+
+def colors(gold: bool = False) -> dict:
+    return {**COLORS, **GOLD} if gold else dict(COLORS)
+
+
+def _rgb(hex_colour: str) -> str:
+    h = hex_colour.lstrip("#")
+    return ", ".join(str(int(h[i:i + 2], 16)) for i in (0, 2, 4))
+
 
 def _font() -> str:
     base = "Avenir Next" if sys.platform == "darwin" else "Segoe UI" if sys.platform == "win32" else "Noto Sans"
     return f"'{base}'"
 
 
-def stylesheet() -> str:
-    c = COLORS
+def stylesheet(gold: bool = False) -> str:
+    c = colors(gold)
+    a = _rgb(c["accent"])
     grad = f"qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {c['accent_deep']}, stop:0.6 {c['accent']}, stop:1 {c['blue']})"
     return f"""
     * {{ font-family: {_font()}; color: {c['text']}; font-size: 13px; }}
@@ -50,8 +69,8 @@ def stylesheet() -> str:
         background: rgba(255, 255, 255, 0.035); border: 1px solid {c['border']};
         border-radius: 12px; padding: 9px 16px;
     }}
-    QPushButton:hover {{ background: rgba(46, 230, 197, 0.10); border-color: {c['accent']}; color: white; }}
-    QPushButton:pressed {{ background: rgba(46, 230, 197, 0.18); }}
+    QPushButton:hover {{ background: rgba({a}, 0.10); border-color: {c['accent']}; color: white; }}
+    QPushButton:pressed {{ background: rgba({a}, 0.18); }}
     QPushButton:disabled {{ color: {c['disabled']}; border-color: #17212a; background: transparent; }}
     QPushButton#primary {{ background: {grad}; border: 0; color: #031312; font-weight: 700; padding: 10px 18px; }}
     QPushButton#primary:disabled {{ background: {c['surface_alt']}; color: {c['disabled']}; }}
@@ -80,10 +99,10 @@ def stylesheet() -> str:
     """
 
 
-def apply_theme(app) -> None:
+def apply_theme(app, gold: bool = False) -> None:
     from PySide6.QtGui import QColor, QPalette
 
-    c = COLORS
+    c = colors(gold)
     pal = QPalette()
     pal.setColor(QPalette.ColorRole.Window, QColor(c["background"]))
     pal.setColor(QPalette.ColorRole.WindowText, QColor(c["text"]))
@@ -95,4 +114,4 @@ def apply_theme(app) -> None:
     pal.setColor(QPalette.ColorRole.Highlight, QColor(c["popup_selected"]))
     pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(c["muted"]))
     app.setPalette(pal)
-    app.setStyleSheet(stylesheet())
+    app.setStyleSheet(stylesheet(gold))

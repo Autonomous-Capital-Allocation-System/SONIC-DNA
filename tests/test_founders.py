@@ -81,3 +81,74 @@ def test_window_shows_badge_after_loading_and_remembers_it(qapp, test_key, tmp_p
     assert w.founder_badge.text() == "FOUNDER #0001" and w.founder_load.isHidden()
     w2 = MainWindow(Store(data / "history.json"), synchronous=True)
     assert w2.founder_number == 1 and not w2.founder_badge.isHidden()
+
+
+def test_new_pass_installs_to_the_shared_acas_folder(test_key, tmp_path, isolated_founders_dir):
+    assert founders.shared_dir() == isolated_founders_dir
+    src = tmp_path / "downloaded.acasperk"
+    src.write_text(token(FOUNDER) + "\n")
+    assert founders.install(src) == 1
+    assert (isolated_founders_dir / founders.PASS_FILE).read_text() == src.read_text()
+    assert founders.load_saved(tmp_path / "app-data") == 1  # found via the shared folder
+
+
+def test_shared_location_defaults_per_platform(monkeypatch, tmp_path):
+    monkeypatch.delenv("ACAS_FOUNDERS_DIR")
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+    d = founders.shared_dir()
+    assert d.parts[-2:] == ("ACAS Tools", "Founders")
+    if sys.platform == "win32":
+        assert d == tmp_path / "Roaming" / "ACAS Tools" / "Founders"
+    elif sys.platform == "darwin":
+        assert d == Path.home() / "Library" / "Application Support" / "ACAS Tools" / "Founders"
+
+
+def test_legacy_app_pass_is_migrated_to_shared(test_key, tmp_path, isolated_founders_dir):
+    app_data = tmp_path / "app-data"
+    app_data.mkdir()
+    (app_data / founders.PASS_FILE).write_text(token({**FOUNDER, "n": 7}))
+    assert founders.load_saved(app_data) == 7
+    assert founders.founder_number((isolated_founders_dir / founders.PASS_FILE).read_text()) == 7
+    # the shared pass wins over the legacy copy from then on
+    (isolated_founders_dir / founders.PASS_FILE).write_text(token({**FOUNDER, "n": 9}))
+    assert founders.load_saved(app_data) == 9
+
+
+def test_invalid_shared_pass_is_not_overwritten_by_migration(test_key, tmp_path, isolated_founders_dir):
+    isolated_founders_dir.mkdir(parents=True)
+    (isolated_founders_dir / founders.PASS_FILE).write_text("junk")
+    app_data = tmp_path / "app-data"
+    app_data.mkdir()
+    (app_data / founders.PASS_FILE).write_text(token(FOUNDER))
+    assert founders.load_saved(app_data) == 1
+    assert (isolated_founders_dir / founders.PASS_FILE).read_text() == "junk"
+
+
+def test_founders_gold_look_menu_toggle_and_persistence(qapp, test_key, tmp_path):
+    data = tmp_path / "data"
+    w = MainWindow(Store(data / "history.json"), synchronous=True)
+    w.set_gold_look(True)  # not a Founder yet: ignored
+    assert not w.gold_look and not (data / "settings.json").exists()
+    good = tmp_path / "pass.acasperk"
+    good.write_text(token(FOUNDER))
+    w.load_founders_pass(good)
+    labels = [a.text() for a in w.founder_menu().actions()]
+    assert labels == ["Open Founders lounge", "Founders gold look on"]
+    next(a for a in w.founder_menu().actions() if a.text() == "Founders gold look on").trigger()
+    assert w.gold_look and "#e8b04a" in w.styleSheet()
+    assert [a.text() for a in w.founder_menu().actions()][1] == "Founders gold look off"
+    # remembered in the app's settings (not in receipts), restored on the next start
+    assert json.loads((data / "settings.json").read_text())["founders_gold"] is True
+    w2 = MainWindow(Store(data / "history.json"), synchronous=True)
+    assert w2.gold_look and "#e8b04a" in w2.styleSheet()
+    w2.set_gold_look(False)
+    assert not w2.gold_look and w2.styleSheet() == ""
+    assert MainWindow(Store(data / "history.json"), synchronous=True).gold_look is False
+
+
+def test_gold_setting_without_a_pass_stays_teal(qapp, tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "settings.json").write_text(json.dumps({"founders_gold": True}))
+    w = MainWindow(Store(data / "history.json"), synchronous=True)
+    assert w.founder_number is None and not w.gold_look and w.styleSheet() == ""

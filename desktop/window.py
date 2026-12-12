@@ -12,13 +12,15 @@ from PySide6.QtCore import QThread, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QMainWindow, QMenu, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 import sonicdna as engine
-from desktop import egg, founders
-from desktop.store import Store
+from desktop import egg, founders, theme
+from desktop.store import Settings, Store
 from desktop.theme import COLORS
+
+GOLD_SETTING = "founders_gold"
 
 AUTO_CHECK_MS = 30 * 60 * 1000
 
@@ -114,6 +116,8 @@ class MainWindow(QMainWindow):
     def __init__(self, store: Store | None = None, synchronous: bool = False) -> None:
         super().__init__()
         self.store = store or Store()
+        self.settings = Settings(self.store.path.parent / "settings.json")
+        self.gold_look = False
         self.synchronous = synchronous  # tests run work inline instead of on threads
         self._queue: list[Path] = []
         self._worker: Worker | None = None
@@ -151,8 +155,8 @@ class MainWindow(QMainWindow):
         top.addWidget(self.helix, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addLayout(head, 1)
         self.founder_badge = QPushButton(objectName="founderBadge")
-        self.founder_badge.setToolTip("ACAS Founder. Click to open the Founders lounge.")
-        self.founder_badge.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(founders.LOUNGE_URL)))
+        self.founder_badge.setToolTip("ACAS Founder. Click for the Founders lounge and the Founders gold look.")
+        self.founder_badge.clicked.connect(self._show_founder_menu)
         self.founder_badge.setStyleSheet(
             "QPushButton#founderBadge { color: #1a1205; font-weight: 800; letter-spacing: 2px; border: 0;"
             " border-radius: 12px; padding: 6px 14px;"
@@ -437,9 +441,40 @@ class MainWindow(QMainWindow):
         self.founder_load.setVisible(number is None)
         if number is not None:
             self.founder_badge.setText(founders.badge_text(number))
+        self._apply_look()
+
+    def founder_menu(self) -> QMenu:
+        """The badge's menu (verified Founders only): lounge link + gold look toggle."""
+        menu = QMenu(self)
+        lounge = menu.addAction("Open Founders lounge")
+        lounge.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(founders.LOUNGE_URL)))
+        gold = menu.addAction("Founders gold look off" if self.gold_look else "Founders gold look on")
+        gold.triggered.connect(lambda: self.set_gold_look(not self.gold_look))
+        return menu
+
+    def _show_founder_menu(self) -> None:
+        if self.founder_number is None:
+            return
+        menu = self.founder_menu()
+        menu.popup(self.founder_badge.mapToGlobal(self.founder_badge.rect().bottomLeft()))
+
+    def set_gold_look(self, on: bool) -> None:
+        if self.founder_number is None:
+            return
+        self.settings.set(GOLD_SETTING, bool(on))
+        self._apply_look()
+        self.set_status("Founders gold look on. Thank you for being here early." if on else "Founders gold look off.")
+
+    def _apply_look(self) -> None:
+        gold = self.founder_number is not None and bool(self.settings.get(GOLD_SETTING, False))
+        if gold == self.gold_look:
+            return
+        self.gold_look = gold
+        # A window-level sheet overrides the app's teal one; clearing it brings teal back.
+        self.setStyleSheet(theme.stylesheet(gold=True) if gold else "")
 
     def load_founders_pass(self, path: Path) -> int | None:
-        number = founders.install(path, self.store.path.parent)
+        number = founders.install(path)
         if number is None:
             self.set_status("That file is not a valid ACAS Founders pass.")
         else:

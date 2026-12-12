@@ -98,3 +98,28 @@ class Store:
 
     def awaiting_bitcoin(self) -> list[dict]:
         return [e for e in self.entries if e["status"] in ("pending", "unreachable")]
+
+
+class Settings:
+    """Small app preferences (e.g. the Founders gold look), kept next to the history list.
+    Never written into receipts."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = Path(path)
+        self.values: dict = {}
+        try:
+            if self.path.exists():
+                loaded = json.loads(self.path.read_text(encoding="utf-8"))
+                self.values = loaded if isinstance(loaded, dict) else {}
+        except (ValueError, OSError):
+            self.values = {}
+
+    def get(self, key: str, default=None):
+        return self.values.get(key, default)
+
+    def set(self, key: str, value) -> None:
+        self.values[key] = value
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps(self.values, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
