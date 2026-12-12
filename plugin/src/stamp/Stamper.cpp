@@ -51,7 +51,7 @@ bool HttpCalendarClient::submit (const juce::String& url, const Bytes& digest, B
         return false;
     }
     juce::MemoryBlock body;
-    stream->readIntoMemoryBlock (body, (juce::ssize_t) ots::maxCalendarResponse + 1);
+    stream->readIntoMemoryBlock (body, static_cast<juce::int64> (ots::maxCalendarResponse) + 1);
     if (body.getSize() > ots::maxCalendarResponse)
     {
         error = "answer too large";
