@@ -1,5 +1,13 @@
 # SONIC-DNA
 
+<!-- CURRENT-STATE -->
+## ▶ CURRENT STATE (updated 2026-12-12, check before starting work)
+- **0.2.0-beta.1 built and committed** (317ea2a on `master`): new VST3/AU plugin 'Stamp this bounce' + Founders gold in the app. Local tests + pluginval passed 2026-12-11.
+- **CI build DONE 2026-12-12: SUCCESS**, run 48947612504 @ 2680ad1 (first run 48946171043 failed: juce::ssize_t on Mac, fixed in 2680ad1); GitHub prerelease v0.2.0-beta.1 created by CI; repo verified PRIVATE; Windows installer Defender-clean. Artifacts: `E:/build/ci-artifacts/SONIC-DNA/<run>/`; owner test copies in `Quietwire/ACAS-Test-Builds/New-Plugins/_GENESIS-BUILDS-2026-12-12/`.
+- WAITING ON OWNER: install test of these CI installers. NOT done yet: update feed (published LAST, separate owner yes).
+- Do not start a new version on this repo without reading this block; update it when the state changes.
+
+
 Sonic DNA lite: Bitcoin-timestamped proof of creation for musicians (OpenTimestamps).
 `sonicdna.py` = engine + CLI (reference implementation); `sonicdna_app.py` + `desktop/` = PySide6 app.
 
