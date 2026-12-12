@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sonic DNA - one macOS installer: the app + the "Stamp this bounce" VST3 and AU plug-ins.
+     Built by scripts/make_pkg.sh (@VERSION@ is filled in there). Modelled on ZENPAN
+     packaging/macos/distribution.xml. The plug-ins are universal (macOS 11+); the desktop app
+     needs macOS 15 on Apple silicon, so its choice is only selected there (other Macs get the
+     plug-ins only, as the welcome page says). -->
+<installer-gui-script minSpecVersion="2">
+  <title>Sonic DNA</title>
+  <welcome    file="welcome.html"    mime-type="text/html"/>
+  <conclusion file="conclusion.html" mime-type="text/html"/>
+  <options customize="never" require-scripts="true" hostArchitectures="arm64,x86_64"/>
+  <domains enable_localSystem="true"/>
+  <volume-check>
+    <allowed-os-versions>
+      <os-version min="11.0"/>
+    </allowed-os-versions>
+  </volume-check>
+  <script><![CDATA[
+function sonicdnaAppSupported() {
+  try {
+    if (system.compareVersions(system.version.ProductVersion, '15.0') < 0) { return false; }
+    return system.sysctl('hw.optional.arm64') == 1;
+  } catch (e) {
+    return false;
+  }
+}
+  ]]></script>
+  <choices-outline>
+    <line choice="com.acastools.sonicdna.pkg.app"/>
+    <line choice="com.acastools.sonicdna.pkg.vst3"/>
+    <line choice="com.acastools.sonicdna.pkg.au"/>
+  </choices-outline>
+  <choice id="com.acastools.sonicdna.pkg.app" visible="false" selected="sonicdnaAppSupported()"
+          title="Sonic DNA app" description="Installs SonicDNA.app to /Applications/">
+    <pkg-ref id="com.acastools.sonicdna.pkg.app"/>
+  </choice>
+  <choice id="com.acastools.sonicdna.pkg.vst3" visible="false" selected="true" title="VST3 plug-in"
+          description="Installs Sonic DNA.vst3 to /Library/Audio/Plug-Ins/VST3/">
+    <pkg-ref id="com.acastools.sonicdna.pkg.vst3"/>
+  </choice>
+  <choice id="com.acastools.sonicdna.pkg.au" visible="false" selected="true" title="Audio Unit plug-in"
+          description="Installs Sonic DNA.component to /Library/Audio/Plug-Ins/Components/">
+    <pkg-ref id="com.acastools.sonicdna.pkg.au"/>
+  </choice>
+  <pkg-ref id="com.acastools.sonicdna.pkg.app"  version="@PKGVERSION@" onConclusion="none">SonicDNA_App.pkg</pkg-ref>
+  <pkg-ref id="com.acastools.sonicdna.pkg.vst3" version="@PKGVERSION@" onConclusion="none">SonicDNA_VST3.pkg</pkg-ref>
+  <pkg-ref id="com.acastools.sonicdna.pkg.au"   version="@PKGVERSION@" onConclusion="none">SonicDNA_AU.pkg</pkg-ref>
+</installer-gui-script>

@@ -4,7 +4,7 @@ Same recipe as SURFACE: our own code (sonicdna, sonicdna_app, desktop) ships as 
 code without docstrings. Output:
 
 * Windows: ``dist/SonicDNA/`` (standalone folder with ``SonicDNA.exe``, no console) for Inno Setup
-* macOS:   ``dist/SonicDNA.app`` for the DMG step
+* macOS:   ``dist/SonicDNA.app`` for the .pkg step
 
 Usage: python scripts/nuitka_build.py [--version X] [--output-dir DIR] [--dist-dir DIR] [--jobs N]
 """

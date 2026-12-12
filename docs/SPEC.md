@@ -56,8 +56,9 @@ the proofs still work.
    `Documents/Sonic DNA/Bounces/<label>-<YYYYMMDD-HHMMSS>.wav`; "Stamp this bounce" finishes the file
    and stamps it; "Stamp a file..." stamps an exported bounce. Receipts and proofs are byte-for-byte
    the engine's format (checked against Python-generated vectors and by verifying C++ stamps with the
-   Python engine). CI builds the Windows VST3 and the macOS VST3 + AU (universal) as zips.
-   Next: owner DAW test, signing, an installer, and letting the app pick up plugin receipts by itself.
+   Python engine). Since 0.2.0-beta.2 the plugin ships INSIDE the one installer per platform (Windows
+   Setup.exe: VST3 into Common Files\VST3; macOS .pkg: VST3 + AU universal into /Library/Audio/Plug-Ins),
+   signed with the app. Next: letting the app pick up plugin receipts by itself.
 4. **Optional paid tier later:** a hosted vault for receipts, PDF certificates, team/collaborator
    records, and an ACAS-run calendar. This is where ACAS tokens/credits could plug in, if ever.
 

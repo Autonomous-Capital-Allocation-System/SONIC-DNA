@@ -9,9 +9,15 @@ name: Build Sonic DNA installers
 # AZURE_* / APPLE_* secrets, producing an unsigned build; adding the secrets turns signing on.
 # No update feed or licensing yet (free beta).
 #
-# The plugin ("Stamp this bounce", plugin/) builds in its own jobs: Windows VST3 as a zip, macOS
-# VST3 + AU universal (arm64 + x86_64, macOS 11+) as a zip. Both run the C++ tests, the
-# compatibility test against the Python engine and pluginval strictness 10 before packaging.
+# ONE installer per platform (app + plugin), like every other ACAS product:
+#   Windows: SonicDNA_Windows_<ver>_Setup.exe  app -> Program Files\Sonic DNA,
+#            Sonic DNA.vst3 -> Common Files\VST3
+#   macOS:   SonicDNA_Mac_<ver>.pkg            SonicDNA.app -> /Applications, Sonic DNA.vst3 ->
+#            /Library/Audio/Plug-Ins/VST3, Sonic DNA.component -> /Library/Audio/Plug-Ins/Components
+# The plugin ("Stamp this bounce", plugin/) builds in its own jobs (Windows VST3; macOS VST3 + AU
+# universal arm64 + x86_64, macOS 11+), which run the C++ tests, the compatibility test against the
+# Python engine and pluginval strictness 10, sign the bundles, and hand them to the installer jobs
+# as short-lived artifacts (plugin-bundle-*). The release gets only the two installers + .sha256.
 
 on:
   workflow_dispatch:
@@ -46,7 +52,7 @@ jobs:
           echo "version=$source_version" >> "$GITHUB_OUTPUT"
 
   windows:
-    needs: version
+    needs: [version, plugin_windows]
     runs-on: windows-latest
     outputs:
       signed: ${{ steps.signing.outputs.enabled }}
@@ -120,10 +126,24 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         shell: pwsh
         run: scripts\ci\verify_authenticode.ps1 -Files "${{ steps.targets.outputs.files }}"
-      - name: Build installer (Inno Setup)
+      - name: Download the plugin built by plugin_windows (signed when signing is configured)
+        uses: actions/download-artifact@v4
+        with:
+          name: plugin-bundle-windows
+          path: dist-plugin/VST3
+      - name: Check the plugin bundle (and its Authenticode signature)
+        shell: pwsh
+        env:
+          SIGNED: ${{ steps.signing.outputs.enabled }}
+        run: |
+          $bin = "$env:GITHUB_WORKSPACE\dist-plugin\VST3\Sonic DNA.vst3\Contents\x86_64-win\Sonic DNA.vst3"
+          if (-not (Test-Path -LiteralPath $bin)) { Get-ChildItem -Recurse dist-plugin | Select-Object -ExpandProperty FullName; throw "Plugin binary missing: $bin" }
+          if ($env:SIGNED -eq 'true') { scripts\ci\verify_authenticode.ps1 -Files $bin }
+      - name: Build installer (Inno Setup; app + VST3)
         shell: pwsh
         env:
           SONICDNA_BUILD_STAGE: installer
+          SONICDNA_PLUGIN_DIR: ${{ github.workspace }}\dist-plugin\VST3
         run: |
           & scripts\build_windows.bat "${{ needs.version.outputs.version }}" *>> sonicdna-windows-build.log
           if ($LASTEXITCODE -ne 0) { Get-Content sonicdna-windows-build.log -Tail 150; exit $LASTEXITCODE }
@@ -173,7 +193,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    needs: version
+    needs: [version, plugin_macos]
     runs-on: macos-15
     outputs:
       signed: ${{ steps.signing.outputs.enabled }}
@@ -192,7 +212,6 @@ jobs:
           python -m venv .venv-build
           .venv-build/bin/python -m pip install --upgrade pip
           .venv-build/bin/python -m pip install -r requirements-build.txt
-          brew list create-dmg >/dev/null 2>&1 || brew install create-dmg
       - name: Run automated suite
         env:
           QT_QPA_PLATFORM: offscreen
@@ -240,33 +259,63 @@ jobs:
           bash "$MAC_SIGN" sign-app dist/SonicDNA_Stage/SonicDNA.app "$ENTITLEMENTS"
           bash "$MAC_SIGN" notarize dist/SonicDNA_Stage/SonicDNA.app
           bash "$MAC_SIGN" verify-app dist/SonicDNA_Stage/SonicDNA.app
-      - name: Build installer (DMG)
+      - name: Download the plug-in bundles built by plugin_macos (signed when signing is configured)
+        uses: actions/download-artifact@v4
+        with:
+          name: plugin-bundle-macos
+          path: plugin-download
+      - name: Unpack and check the plug-in bundles
+        env:
+          SIGNED: ${{ steps.signing.outputs.enabled }}
+        run: |
+          rm -rf dist-plugin && mkdir -p dist-plugin
+          ditto -x -k plugin-download/SonicDNA-plugin-macos.zip dist-plugin
+          for b in "dist-plugin/VST3/Sonic DNA.vst3" "dist-plugin/AU/Sonic DNA.component"; do
+            test -x "$b/Contents/MacOS/Sonic DNA" || { echo "missing or not executable: $b"; find dist-plugin -maxdepth 3; exit 1; }
+            archs="$(lipo -archs "$b/Contents/MacOS/Sonic DNA")"; echo "$b: $archs"
+            [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || { echo "not universal: $b"; exit 1; }
+            if [ "$SIGNED" = "true" ]; then codesign --verify --deep --strict --verbose=2 "$b"; fi
+          done
+          python3 scripts/ci/check_macos_binaries.py dist-plugin --max-minos 11.0 --require-arch arm64 --require-arch x86_64 --min-files 2
+      - name: Build installer (pkg; app + VST3 + AU)
         env:
           SONICDNA_BUILD_STAGE: installer
+          SONICDNA_PLUGIN_DIR: ${{ github.workspace }}/dist-plugin
         run: |
           if ! bash scripts/build_mac.sh "${{ needs.version.outputs.version }}" >> sonicdna-mac-build.log 2>&1; then
             tail -n 150 sonicdna-mac-build.log; exit 1
           fi
-      - name: Sign, notarise and staple the DMG
+          tail -n 20 sonicdna-mac-build.log
+      - name: Sign (Developer ID Installer), notarise, staple and verify the pkg
         if: steps.signing.outputs.enabled == 'true'
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          bash "$MAC_SIGN" sign-dmg "dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg"
-          bash "$MAC_SIGN" notarize "dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg"
-          bash "$MAC_SIGN" verify-dmg "dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg"
+          pkg="dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.pkg"
+          bash "$MAC_SIGN" sign-pkg "$pkg"
+          bash "$MAC_SIGN" notarize "$pkg"
+          bash "$MAC_SIGN" verify-pkg "$pkg"
       - name: Verify installer and record SHA-256
         run: |
-          installer="dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg"
+          installer="dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.pkg"
           test -f "$installer"
+          pkgutil --check-signature "$installer" || echo "(unsigned pkg: APPLE_* secrets absent)"
+          # The one installer must carry all three bundles.
+          x="$RUNNER_TEMP/pkg-contents"; rm -rf "$x"; pkgutil --expand-full "$installer" "$x"
+          for b in "SonicDNA.app" "Sonic DNA.vst3" "Sonic DNA.component"; do
+            found="$(find "$x" -type d -path "*/Payload/$b" -print -quit)"
+            [ -n "$found" ] || { echo "missing from the pkg: $b"; exit 1; }
+            echo "pkg contains: ${found#"$x"/}"
+          done
+          rm -rf "$x"
           shasum -a 256 "$installer" | tee "$installer.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: SonicDNA-macOS-${{ needs.version.outputs.version }}
           path: |
-            dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg
-            dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.dmg.sha256
+            dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.pkg
+            dist/SonicDNA_Mac_${{ needs.version.outputs.version }}.pkg.sha256
           retention-days: 14
           if-no-files-found: error
       - name: Remove the temporary keychain
@@ -349,20 +398,18 @@ jobs:
           exclude-azure-powershell-credential: true
           exclude-azure-developer-cli-credential: true
           exclude-interactive-browser-credential: true
-      - name: Package the VST3 (zip) and record SHA-256
+      - name: Verify Authenticode signature (VST3 binary)
+        if: steps.signing.outputs.enabled == 'true'
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          $zip = "dist\SonicDNA_Plugin_Windows_${{ needs.version.outputs.version }}_VST3.zip"
-          Compress-Archive -Path "$env:ART\VST3\Sonic DNA.vst3" -DestinationPath $zip -Force
-          (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() + "  " + (Split-Path $zip -Leaf) | Out-File -Encoding ascii "$zip.sha256"
-      - uses: actions/upload-artifact@v4
+        run: scripts\ci\verify_authenticode.ps1 -Files "$env:GITHUB_WORKSPACE\build\plugin\SonicDnaPlugin_artefacts\Release\VST3\Sonic DNA.vst3\Contents\x86_64-win\Sonic DNA.vst3"
+      # Hand-off to the windows job, which puts the VST3 inside the one Setup.exe. Not a release asset.
+      # The artifact root is the VST3 folder, so it holds "Sonic DNA.vst3/...".
+      - name: Hand the signed VST3 to the installer job
+        uses: actions/upload-artifact@v4
         with:
-          name: SonicDNA-Plugin-Windows-${{ needs.version.outputs.version }}
-          path: |
-            dist/SonicDNA_Plugin_Windows_${{ needs.version.outputs.version }}_VST3.zip
-            dist/SonicDNA_Plugin_Windows_${{ needs.version.outputs.version }}_VST3.zip.sha256
-          retention-days: 14
+          name: plugin-bundle-windows
+          path: build/plugin/SonicDnaPlugin_artefacts/Release/VST3/
+          retention-days: 1
           if-no-files-found: error
 
   plugin_macos:
@@ -426,38 +473,45 @@ jobs:
         run: |
           bash "$MAC_SIGN" sign-app "$ART/VST3/Sonic DNA.vst3"
           bash "$MAC_SIGN" sign-app "$ART/AU/Sonic DNA.component"
-      - name: Package VST3 + AU (zip), notarise when configured, record SHA-256
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      # Hand-off to the macos job, which puts both bundles inside the one .pkg (notarised there, as a
+      # whole). ditto keeps the executable bits and signatures that a plain artifact upload would lose.
+      - name: Pack the signed VST3 + AU for the installer job
         run: |
-          mkdir -p dist/pkg
-          cp -R "$ART/VST3/Sonic DNA.vst3" "$ART/AU/Sonic DNA.component" dist/pkg/
-          zip="dist/SonicDNA_Plugin_Mac_${{ needs.version.outputs.version }}_VST3_AU.zip"
-          (cd dist/pkg && ditto -c -k --sequesterRsrc . "../$(basename "$zip")")
-          if [ "${{ steps.signing.outputs.enabled }}" = "true" ]; then bash "$MAC_SIGN" notarize "$zip"; fi
-          shasum -a 256 "$zip" | tee "$zip.sha256"
-      - uses: actions/upload-artifact@v4
+          mkdir -p dist/plugin-stage/VST3 dist/plugin-stage/AU
+          ditto "$ART/VST3/Sonic DNA.vst3" "dist/plugin-stage/VST3/Sonic DNA.vst3"
+          ditto "$ART/AU/Sonic DNA.component" "dist/plugin-stage/AU/Sonic DNA.component"
+          ditto -c -k --sequesterRsrc dist/plugin-stage dist/SonicDNA-plugin-macos.zip
+      - name: Hand the plug-in bundles to the installer job
+        uses: actions/upload-artifact@v4
         with:
-          name: SonicDNA-Plugin-macOS-${{ needs.version.outputs.version }}
-          path: |
-            dist/SonicDNA_Plugin_Mac_${{ needs.version.outputs.version }}_VST3_AU.zip
-            dist/SonicDNA_Plugin_Mac_${{ needs.version.outputs.version }}_VST3_AU.zip.sha256
-          retention-days: 14
+          name: plugin-bundle-macos
+          path: dist/SonicDNA-plugin-macos.zip
+          retention-days: 1
           if-no-files-found: error
       - name: Remove the temporary keychain
         if: always() && steps.signing.outputs.enabled == 'true'
         run: bash "$MAC_SIGN" cleanup
 
   release:
-    needs: [version, windows, macos, plugin_windows, plugin_macos]
+    needs: [version, windows, macos]
     if: ${{ github.event_name == 'push' || inputs.publish }}
     runs-on: ubuntu-latest
     steps:
+      # Only the two installer artifacts (SonicDNA-Windows-*, SonicDNA-macOS-*); the plugin-bundle-*
+      # hand-off artifacts are not release assets.
       - uses: actions/download-artifact@v4
         with:
+          pattern: SonicDNA-*-${{ needs.version.outputs.version }}
           path: artifacts
           merge-multiple: true
+      - name: Check the release carries exactly the two installers
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          ls -la artifacts
+          test -f "artifacts/SonicDNA_Windows_${VERSION}_Setup.exe"
+          test -f "artifacts/SonicDNA_Mac_${VERSION}.pkg"
+          [ "$(find artifacts -type f | wc -l)" -eq 4 ] || { echo "expected 2 installers + 2 .sha256"; exit 1; }
       - name: Create or update prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -470,13 +524,17 @@ jobs:
           if [ "$WIN_SIGNED" = "true" ]; then win="Windows: signed (Authenticode)."; else win="Windows (unsigned): SmartScreen 'More info -> Run anyway'."; fi
           if [ "$MAC_SIGNED" = "true" ]; then mac="macOS: signed and notarised."; else mac="macOS (unsigned, Apple silicon): right-click -> Open."; fi
           tag="v$VERSION"
+          # shellcheck disable=SC2016  # the backticks are Markdown, not command substitution
           {
             echo "Sonic DNA $VERSION - beta build from \`${GITHUB_SHA}\`."
             echo
             echo "Installers for testing. $win $mac"
             echo
-            echo 'Plugin (Stamp this bounce): Windows VST3 zip, copy Sonic DNA.vst3 into C:/Program Files/Common Files/VST3.'
-            echo 'macOS VST3 + AU zip, universal: copy into ~/Library/Audio/Plug-Ins/VST3 and ~/Library/Audio/Plug-Ins/Components.'
+            echo 'One installer per platform installs everything: the Sonic DNA app and the "Stamp this bounce" plugin.'
+            echo '- Windows: run `SonicDNA_Windows_*_Setup.exe`. App in Program Files, `Sonic DNA.vst3` in C:/Program Files/Common Files/VST3.'
+            echo '- macOS: double-click `SonicDNA_Mac_*.pkg`. App in /Applications (macOS 15+, Apple silicon), VST3 + AU (universal, macOS 11+) in /Library/Audio/Plug-Ins.'
+            echo
+            echo 'Quit your DAW before installing; rescan plug-ins if it does not show up.'
             echo
             echo '```'
             cat artifacts/*.sha256

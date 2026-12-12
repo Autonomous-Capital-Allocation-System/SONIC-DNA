@@ -8,18 +8,22 @@
 #
 #   macos_sign.sh setup                    import the Developer ID p12(s) into a temporary
 #                                          keychain; exports MACOS_SIGN_IDENTITY (SHA-1 of the
-#                                          "Developer ID Application" identity), MACOS_SIGN_KEYCHAIN
-#                                          and, when the App Store Connect key is present,
-#                                          MACOS_NOTARY_KEY to $GITHUB_ENV
+#                                          "Developer ID Application" identity), MACOS_SIGN_KEYCHAIN,
+#                                          MACOS_INSTALLER_IDENTITY (name of the "Developer ID
+#                                          Installer" identity, when that p12 is given) and, when the
+#                                          App Store Connect key is present, MACOS_NOTARY_KEY to $GITHUB_ENV
 #   macos_sign.sh sign-app APP [ENT]       sign every nested Mach-O and bundle inside-out, then
 #                                          the .app itself (hardened runtime, secure timestamp)
 #   macos_sign.sh sign-binary FILE [ENT]   sign one bare Mach-O executable (hardened runtime)
 #   macos_sign.sh sign-dmg DMG             sign a disk image (after the signed app is inside)
+#   macos_sign.sh sign-pkg PKG             productsign an installer package (Developer ID Installer)
 #   macos_sign.sh notarize FILE            submit an .app or bare binary (zipped for upload), .dmg,
 #                                          .pkg or .zip to notarytool, wait, fail on rejection (prints the log),
 #                                          staple .app/.dmg/.pkg
 #   macos_sign.sh verify-app APP           codesign --verify --deep --strict, spctl, stapler
 #   macos_sign.sh verify-dmg DMG           codesign --verify, spctl (open), stapler
+#   macos_sign.sh verify-pkg PKG           pkgutil --check-signature, spctl (install), stapler, and
+#                                          codesign --verify of every bundle in the payload
 #   macos_sign.sh cleanup                  delete the temporary keychain and key file
 #
 # Inputs (environment, from repo secrets): APPLE_DEVID_APP_P12_BASE64, APPLE_P12_PASSWORD,
@@ -89,6 +93,14 @@ cmd_setup() {
     log "Signing identity: $name"
     export_env MACOS_SIGN_IDENTITY "$hash"
     export_env MACOS_SIGN_KEYCHAIN "$kc"
+
+    if [[ -n "${APPLE_DEVID_INSTALLER_P12_BASE64:-}" ]]; then
+        local inst
+        inst="$(security find-identity "$kc" | sed -n "s/.*\"\(Developer ID Installer: .*($APPLE_TEAM_ID)\)\".*/\1/p" | head -n 1 || true)"
+        [[ -n "$inst" ]] || die "no 'Developer ID Installer' identity for team $APPLE_TEAM_ID in APPLE_DEVID_INSTALLER_P12_BASE64"
+        log "Installer signing identity: $inst"
+        export_env MACOS_INSTALLER_IDENTITY "$inst"
+    fi
 
     if [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" && -n "${ASC_KEY_P8_BASE64:-}" ]]; then
         local p8="$TMP_ROOT/acas-notary-AuthKey.p8"
@@ -176,6 +188,20 @@ cmd_sign_dmg() {
     log "Signed $(basename "$dmg")."
 }
 
+cmd_sign_pkg() {
+    local pkg="${1:?usage: sign-pkg PKG}"
+    [[ -f "$pkg" ]] || die "no such package: $pkg"
+    if ! have_identity; then log "No signing identity; leaving $(basename "$pkg") unsigned."; return 0; fi
+    [[ -n "${MACOS_INSTALLER_IDENTITY:-}" ]] || die "signing is on but no Developer ID Installer identity (APPLE_DEVID_INSTALLER_P12_BASE64)"
+    local args=(--sign "$MACOS_INSTALLER_IDENTITY" --timestamp)
+    if [[ -n "${MACOS_SIGN_KEYCHAIN:-}" ]]; then args+=(--keychain "$MACOS_SIGN_KEYCHAIN"); fi
+    local signed="${pkg%.pkg}.signed.pkg"
+    productsign "${args[@]}" "$pkg" "$signed"
+    mv -f "$signed" "$pkg"
+    pkgutil --check-signature "$pkg"
+    log "Signed $(basename "$pkg")."
+}
+
 cmd_notarize() {
     local target="${1:?usage: notarize FILE}"
     if ! have_identity; then log "Unsigned build; skipping notarisation of $(basename "$target")."; return 0; fi
@@ -243,6 +269,35 @@ cmd_verify_dmg() {
     fi
 }
 
+cmd_verify_pkg() {
+    local pkg="${1:?usage: verify-pkg PKG}"
+    if ! have_identity; then log "Unsigned build; nothing to verify for $(basename "$pkg")."; return 0; fi
+    local sig
+    sig="$(pkgutil --check-signature "$pkg")"
+    echo "$sig"
+    [[ "$sig" == *"Developer ID Installer"* ]] || die "$(basename "$pkg") is not signed with a Developer ID Installer identity"
+    # Every bundle in the payload must still carry a valid Developer ID signature (hardened runtime).
+    local tmpd found=0 b info
+    tmpd="$(mktemp -d "$TMP_ROOT/pkgverify.XXXXXX")"
+    pkgutil --expand-full "$pkg" "$tmpd/x" >/dev/null
+    while IFS= read -r -d '' b; do
+        found=$((found + 1))
+        log "payload bundle: ${b##*/Payload/}"
+        codesign --verify --deep --strict --verbose=2 "$b"
+        info="$(codesign --display --verbose=4 "$b" 2>&1)"
+        [[ "$info" == *"Authority=Developer ID Application"* ]] || die "${b##*/} is not Developer ID signed"
+        grep -Eq 'flags=0x[0-9a-f]*\(.*runtime' <<<"$info" || die "${b##*/} lacks the hardened runtime flag"
+    done < <(find "$tmpd/x" -type d \( -name '*.app' -o -name '*.vst3' -o -name '*.component' \) -prune -print0)
+    rm -rf "$tmpd"
+    (( found >= 3 )) || die "expected the app, the VST3 and the AU inside $(basename "$pkg"), found $found bundle(s)"
+    if have_notary; then
+        spctl -a -vvv -t install "$pkg"
+        with_retries xcrun stapler validate "$pkg"
+    else
+        log "Not notarised: skipping spctl/stapler checks."
+    fi
+}
+
 cmd_cleanup() {
     local kc="${MACOS_SIGN_KEYCHAIN:-$DEFAULT_KEYCHAIN}"
     if [[ -f "$kc" ]]; then security delete-keychain "$kc" || true; log "Deleted the temporary keychain."; fi
@@ -254,9 +309,11 @@ case "${1:-}" in
     sign-app) shift; cmd_sign_app "$@" ;;
     sign-binary) shift; cmd_sign_binary "$@" ;;
     sign-dmg) shift; cmd_sign_dmg "$@" ;;
+    sign-pkg) shift; cmd_sign_pkg "$@" ;;
     notarize) shift; cmd_notarize "$@" ;;
     verify-app) shift; cmd_verify_app "$@" ;;
     verify-dmg) shift; cmd_verify_dmg "$@" ;;
+    verify-pkg) shift; cmd_verify_pkg "$@" ;;
     cleanup) shift; cmd_cleanup "$@" ;;
-    *) sed -n '2,30p' "$0"; exit 2 ;;
+    *) sed -n '2,34p' "$0"; exit 2 ;;
 esac

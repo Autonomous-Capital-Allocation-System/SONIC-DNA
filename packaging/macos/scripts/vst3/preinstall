@@ -1,0 +1,13 @@
+#!/bin/bash
+# Sonic DNA VST3: start from a clean bundle (a leftover file would break the code signature), and
+# remove the per-user copy that the 0.2.0-beta.1 zip told testers to make, so the DAW does not list
+# Sonic DNA twice. Fixed paths only.
+rm -rf "/Library/Audio/Plug-Ins/VST3/Sonic DNA.vst3" 2>/dev/null || true
+user="$(stat -f%Su /dev/console 2>/dev/null || true)"
+if [ -n "$user" ] && [ "$user" != "root" ]; then
+    home="$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+    if [ -n "$home" ] && [ -d "$home/Library/Audio/Plug-Ins/VST3" ]; then
+        rm -rf "$home/Library/Audio/Plug-Ins/VST3/Sonic DNA.vst3" 2>/dev/null || true
+    fi
+fi
+exit 0

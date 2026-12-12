@@ -1,7 +1,9 @@
 @echo off
 REM ============================================================
 REM Sonic DNA - Windows build (runs in GitHub Actions; never build releases locally)
-REM Produces: dist\SonicDNA_Windows_<version>_Setup.exe (Inno Setup 6)
+REM Produces: dist\SonicDNA_Windows_<version>_Setup.exe (Inno Setup 6): app + VST3 plugin, ONE installer.
+REM   The installer stage needs the built (in CI: signed) plugin. SONICDNA_PLUGIN_DIR = the folder that
+REM   holds "Sonic DNA.vst3" (default dist-plugin\VST3, where CI downloads the plugin_windows artifact).
 REM   set SONICDNA_BUILD_STAGE=app         clean + Nuitka build + output check, then stop
 REM   set SONICDNA_BUILD_STAGE=installer   Inno Setup only, from the existing dist\SonicDNA\
 REM ============================================================
@@ -61,7 +63,12 @@ if /i "%SONICDNA_BUILD_STAGE%"=="app" (
     echo App stage complete: dist\SonicDNA\ is ready for signing and the installer stage.
     exit /b 0
 )
-echo [4/4] Creating installer with Inno Setup...
+if not defined SONICDNA_PLUGIN_DIR set "SONICDNA_PLUGIN_DIR=%REPO_ROOT%\dist-plugin\VST3"
+if not exist "%SONICDNA_PLUGIN_DIR%\Sonic DNA.vst3\Contents\x86_64-win\Sonic DNA.vst3" (
+    echo ERROR: the VST3 plugin is missing: %SONICDNA_PLUGIN_DIR%\Sonic DNA.vst3
+    exit /b 1
+)
+echo [4/4] Creating installer with Inno Setup (app + VST3 plugin)...
 set ISCC=""
 if exist "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" set ISCC="C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 if exist "C:\Program Files\Inno Setup 6\ISCC.exe" set ISCC="C:\Program Files\Inno Setup 6\ISCC.exe"
@@ -69,7 +76,7 @@ if %ISCC%=="" (
     echo ERROR: Inno Setup 6 not found
     exit /b 1
 )
-%ISCC% /DAppVersion=%VERSION% scripts\installer_windows.iss
+%ISCC% /DAppVersion=%VERSION% "/DPluginDir=%SONICDNA_PLUGIN_DIR%" scripts\installer_windows.iss
 if errorlevel 1 (
     echo ERROR: Inno Setup packaging failed
     exit /b 1

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Sonic DNA app: remove the previous SonicDNA.app first. Installer merges a payload into an existing
+# bundle, and a file left over from an older build (e.g. 0.2.0-beta.1 dragged in from the DMG) would
+# break the new app's code signature. Fixed path only.
+rm -rf "/Applications/SonicDNA.app" 2>/dev/null || true
+exit 0

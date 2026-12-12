@@ -13,8 +13,17 @@ python -m venv .venv
 Double-click `Sonic DNA.cmd` (or `.venv\Scripts\python sonicdna_app.py`). Drop a file or project
 folder on the window; the receipt + proof are saved next to it. The app remembers your stamps
 (`%APPDATA%\ACAS Tools\Sonic DNA\history.json`, a list of pointers only) and checks for Bitcoin
-confirmations every 30 minutes while open. Packaging (signed installers via CI, like SURFACE) is
-the next step and not done yet.
+confirmations every 30 minutes while open.
+
+## Install: one installer per platform (app + plugin)
+- **Windows:** run `SonicDNA_Windows_<version>_Setup.exe`. It installs the app (`C:\Program Files\Sonic DNA`)
+  and the plugin `Sonic DNA.vst3` into `C:\Program Files\Common Files\VST3`. Uninstalling removes both.
+- **macOS:** double-click `SonicDNA_Mac_<version>.pkg`. It installs `SonicDNA.app` into Applications
+  (macOS 15+, Apple silicon) and the plugin as VST3 + AU (universal, macOS 11+) into
+  `/Library/Audio/Plug-Ins/VST3` and `/Library/Audio/Plug-Ins/Components`.
+
+Nothing to copy by hand. Quit your DAW before installing; rescan plug-ins if it does not show up.
+Installers are built, signed and notarised by CI only (`.github/workflows/build.yml`).
 
 ## Plugin: "Stamp this bounce" (VST3 / AU, beta)
 Put **Sonic DNA** on your master bus. Press **Arm**, play the song from the top, then press
@@ -23,7 +32,7 @@ Put **Sonic DNA** on your master bus. Press **Arm**, play the song from the top,
 **Stamp a file...** stamps a bounce you exported from the DAW. Only a 32-byte fingerprint leaves the
 computer. Add the receipt to the desktop app (or run `sonicdna upgrade`) to follow the Bitcoin confirmation.
 
-Build (never for release; CI builds the release zips):
+Build for development only (CI builds the plugin into the release installers):
 ```
 cmake -S plugin -B E:\build\sonicdna-plugin
 cmake --build E:\build\sonicdna-plugin --config Release --target SonicDnaPlugin_VST3 sonicdna_plugin_tests sonicdna_stamp -- -m:1 -p:CL_MPCount=2

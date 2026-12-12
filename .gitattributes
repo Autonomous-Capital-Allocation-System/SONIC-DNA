@@ -6,3 +6,4 @@
 *.icns binary
 *.wav binary
 *.ots binary
+packaging/macos/scripts/** text eol=lf

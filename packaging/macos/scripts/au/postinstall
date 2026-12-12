@@ -1,0 +1,6 @@
+#!/bin/bash
+# Reset AudioComponentRegistrar so DAWs (Logic, GarageBand) see the new AU right away (as ZENPAN).
+killall -9 AudioComponentRegistrar 2>/dev/null || true
+chmod -R 755 "/Library/Audio/Plug-Ins/Components/Sonic DNA.component" 2>/dev/null || true
+chmod -R 755 "/Library/Audio/Plug-Ins/VST3/Sonic DNA.vst3"            2>/dev/null || true
+exit 0

@@ -8,3 +8,5 @@ dist/
 
 # Genesis egg, generated in CI from a secret. Never commit.
 desktop/_egg.py
+dist-plugin/
+plugin-download/

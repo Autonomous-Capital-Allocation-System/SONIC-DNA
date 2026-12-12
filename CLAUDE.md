@@ -2,6 +2,7 @@
 
 <!-- CURRENT-STATE -->
 ## ▶ CURRENT STATE (updated 2026-12-12, check before starting work)
+- **0.2.0-beta.2 = one installer per platform (app + plugin), awaiting CI build + owner test** (2026-12-12). Owner feedback: beta.1 shipped the app installer plus separate plugin zips to copy by hand. Now Windows `SonicDNA_Windows_<ver>_Setup.exe` (Inno, admin) installs the app to Program Files and the signed `Sonic DNA.vst3` to Common Files\VST3 (silently removes a per-user beta.1 install); macOS `SonicDNA_Mac_<ver>.pkg` (productsigned Developer ID Installer, notarised + stapled) installs SonicDNA.app to /Applications (only on macOS 15+ Apple silicon) and VST3 + AU to /Library/Audio/Plug-Ins. The DMG and the plugin zips are gone; the release gets only the two installers + .sha256. App/plugin code unchanged. Dispatch: version `0.2.0-beta.2`.
 - **0.2.0-beta.1 built and committed** (317ea2a on `master`): new VST3/AU plugin 'Stamp this bounce' + Founders gold in the app. Local tests + pluginval passed 2026-12-11.
 - **CI build DONE 2026-12-12: SUCCESS**, run 48947612504 @ 2680ad1 (first run 48946171043 failed: juce::ssize_t on Mac, fixed in 2680ad1); GitHub prerelease v0.2.0-beta.1 created by CI; repo verified PRIVATE; Windows installer Defender-clean. Artifacts: `E:/build/ci-artifacts/SONIC-DNA/<run>/`; owner test copies in `Quietwire/ACAS-Test-Builds/New-Plugins/_GENESIS-BUILDS-2026-12-12/`.
 - OWNER TEST PASSED 2026-12-12 (Mac record+stamp, receipt verified by the Python engine; Founders gold). Signing secrets added by owner 2026-12-12; SIGNED rebuild run 48964880517 (Win Authenticode Valid, Mac app + plugin notarised Accepted), prerelease v0.2.0-beta.1 assets replaced. Next: owner reinstalls signed Mac build (no Terminal step), then decide public release. NOT done yet: update feed (published LAST, separate owner yes).
@@ -17,7 +18,14 @@ Sonic DNA lite: Bitcoin-timestamped proof of creation for musicians (OpenTimesta
 - Use the `opentimestamps` library directly. The official `ots` CLI crashes on Windows (OpenSSL lookup).
 - Calendar upgrade URIs stay whitelisted (`TRUSTED_CALENDAR_HOST_SUFFIXES`).
 - `.venv\Scripts\python -m pytest -q` before every commit. Tests must stay offline (fake calendar).
-- Installers are built by CI only, never locally (same routine as SURFACE). Not set up yet.
+- Installers are built by CI only, never locally (same routine as SURFACE: public -> dispatch -> private).
+- Packaging = ONE installer per platform, app + plugin together (like every ACAS product; never ship
+  plugin zips again). `.github/workflows/build.yml`: `plugin_windows` / `plugin_macos` build, test,
+  pluginval and sign the plugin, then hand the bundles to the `windows` / `macos` jobs as 1-day
+  `plugin-bundle-*` artifacts. Windows: `scripts/installer_windows.iss` (`/DPluginDir`, admin install,
+  VST3 into `{commoncf64}\VST3`). macOS: `scripts/make_pkg.sh` + `packaging/macos/` (distribution.xml,
+  pre/postinstall scripts) -> `macos_sign.sh sign-pkg` / `notarize` / `verify-pkg`.
+  `iscc` lives at `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` for a local syntax check only.
 - Spec, roadmap and open owner questions: `docs/SPEC.md`.
 - `plugin/` = JUCE 8.0.15 VST3/AU ("Stamp this bounce"). Build only under `E:\build\sonicdna-plugin`
   with `-- -m:1 -p:CL_MPCount=2`. Its receipts must stay byte-compatible with the engine: after any

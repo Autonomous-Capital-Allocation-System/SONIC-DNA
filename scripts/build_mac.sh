@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # ============================================================
 # Sonic DNA - macOS build (runs in GitHub Actions; never build releases locally)
-# Produces: dist/SonicDNA_Mac_<version>.dmg
+# Produces: dist/SonicDNA_Mac_<version>.pkg = ONE installer: the app + the VST3/AU plug-in
 #   SONICDNA_BUILD_STAGE=app        clean + Nuitka build + check + stage dist/SonicDNA_Stage/SonicDNA.app
-#   SONICDNA_BUILD_STAGE=installer  create the DMG from the staged app only
+#   SONICDNA_BUILD_STAGE=installer  build the .pkg (scripts/make_pkg.sh) from the staged app and the
+#                                   plug-in bundles in $SONICDNA_PLUGIN_DIR (default dist-plugin/, holding
+#                                   VST3/ and AU/; CI downloads the signed plugin_macos bundles there)
 # ============================================================
 set -euo pipefail
 
@@ -17,7 +19,8 @@ export MACOSX_DEPLOYMENT_TARGET
 VERSION="${1:-$("$PYTHON_BIN" -c 'import sys; sys.path.insert(0, "scripts"); from nuitka_build import app_version; print(app_version())')}"
 DIST_DIR="$REPO_ROOT/dist"
 STAGE_DIR="$DIST_DIR/SonicDNA_Stage"
-DMG_OUT="$DIST_DIR/SonicDNA_Mac_${VERSION}.dmg"
+PKG_OUT="$DIST_DIR/SonicDNA_Mac_${VERSION}.pkg"
+PLUGIN_DIR="${SONICDNA_PLUGIN_DIR:-$REPO_ROOT/dist-plugin}"
 
 if ! "$PYTHON_BIN" -c 'import PySide6, nuitka' 2>/dev/null; then
     echo "The build environment is missing PySide6 or Nuitka."
@@ -47,20 +50,6 @@ if [[ "$BUILD_STAGE" == "app" ]]; then
     exit 0
 fi
 
-echo "[4/4] Creating DMG..."
-if command -v create-dmg &>/dev/null; then
-    create-dmg \
-        --volname "Sonic DNA ${VERSION}" \
-        --window-pos 200 120 \
-        --window-size 600 400 \
-        --icon-size 128 \
-        --icon "SonicDNA.app" 150 185 \
-        --hide-extension "SonicDNA.app" \
-        --app-drop-link 450 185 \
-        --no-internet-enable \
-        "$DMG_OUT" \
-        "$STAGE_DIR/"
-else
-    hdiutil create -volname "Sonic DNA ${VERSION}" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG_OUT"
-fi
-echo "Done: $DMG_OUT"
+echo "[4/4] Creating the installer package (app + VST3 + AU)..."
+bash "$REPO_ROOT/scripts/make_pkg.sh" "$VERSION" "$STAGE_DIR/SonicDNA.app" "$PLUGIN_DIR" "$PKG_OUT"
+echo "Done: $PKG_OUT"
