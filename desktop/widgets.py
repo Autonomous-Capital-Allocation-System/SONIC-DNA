@@ -235,9 +235,11 @@ class AppearanceDialog(QDialog):
     expanded_chosen = Signal(bool)
     motion_chosen = Signal(bool)  # True = reduce motion
     load_pass = Signal()
+    auto_update_chosen = Signal(bool)
+    check_updates = Signal()
 
     def __init__(self, skin_id: str, scale: float, expanded: bool, reduce_motion: bool,
-                 is_founder: bool, parent=None) -> None:
+                 is_founder: bool, parent=None, auto_update: bool = True, update_status: str = "") -> None:
         super().__init__(parent)
         self.skin: Skin | None = None
         self.setWindowTitle("Sonic DNA settings")
@@ -310,12 +312,32 @@ class AppearanceDialog(QDialog):
         self.reduce.toggled.connect(self.motion_chosen.emit)
         lay.addWidget(self.reduce)
 
+        lay.addWidget(QLabel("Updates", objectName="section"))
+        up_row = QHBoxLayout()
+        self.auto_update = QCheckBox("Check for updates automatically (once a day)")
+        self.auto_update.setChecked(auto_update)
+        self.auto_update.toggled.connect(self.auto_update_chosen.emit)
+        up_row.addWidget(self.auto_update)
+        up_row.addStretch(1)
+        self.btn_check_updates = QPushButton("Check now", objectName="link")
+        self.btn_check_updates.clicked.connect(self.check_updates.emit)
+        up_row.addWidget(self.btn_check_updates)
+        lay.addLayout(up_row)
+        self.update_status = QLabel(update_status or "Updates are signed by ACAS and checked before they are kept.",
+                                    objectName="muted")
+        self.update_status.setWordWrap(True)
+        lay.addWidget(self.update_status)
+
         close = QPushButton("Done", objectName="primary")
         close.clicked.connect(self.accept)
         bottom = QHBoxLayout()
         bottom.addStretch(1)
         bottom.addWidget(close)
         lay.addLayout(bottom)
+
+    def set_update_status(self, text: str) -> None:
+        if text:
+            self.update_status.setText(text)
 
     def set_skin(self, skin: Skin) -> None:
         self.skin = skin

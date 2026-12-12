@@ -15,13 +15,13 @@ from typing import Callable
 from PySide6.QtCore import QThread, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QAbstractItemView, QApplication, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 
 import sonicdna as engine
-from desktop import egg, founders, skins, theme
+from desktop import egg, founders, skins, theme, updates
 from desktop.logo import HelixMark
 from desktop.store import Settings, Store
 from desktop.widgets import AppearanceDialog, Shimmer, SkinBackground, line_icon
@@ -169,9 +169,15 @@ class MainWindow(QMainWindow):
         self._show_founder(founders.load_saved(self.store.path.parent))
         self.set_expanded(self.expanded, resize=False, save=False)
         self.refresh()
+        self.update_status_text = ""
+        self.update_ready: tuple[updates.Update, Path] | None = None
+        self._update_worker: Worker | None = None
+        self._settings_dialog: AppearanceDialog | None = None
         self.timer = QTimer(self)
         self.timer.timeout.connect(lambda: self.check_pending(auto=True))
         if not synchronous:
+            if updates.auto_check_enabled() and updates.auto_check_due():
+                QTimer.singleShot(4000, lambda: self.check_for_updates(manual=False))
             self.timer.start(AUTO_CHECK_MS)
             if self.store.awaiting_bitcoin():
                 QTimer.singleShot(1500, lambda: self.check_pending(auto=True))
@@ -271,6 +277,10 @@ class MainWindow(QMainWindow):
         self.status = QLabel("Ready.", objectName="muted")
         self.status.setWordWrap(True)
         body.addWidget(self.status)
+        self.btn_update = QPushButton("", objectName="primary")
+        self.btn_update.clicked.connect(self.install_update)
+        self.btn_update.hide()
+        body.addWidget(self.btn_update)
         note = QLabel("Proves when exact files existed, not who made them or who owns the copyright.",
                       objectName="muted")
         note.setWordWrap(True)
@@ -726,9 +736,87 @@ class MainWindow(QMainWindow):
             style_title_bar(self, s)
         self.refresh()
 
+    # ------------------------------------------------------------ updates
+    def _set_update_status(self, text: str) -> None:
+        self.update_status_text = text
+        if self._settings_dialog is not None:
+            self._settings_dialog.set_update_status(text)
+
+    def check_for_updates(self, manual: bool = True) -> None:
+        """Check the signed feed; if there is a newer version, download + verify it in the
+        background, then offer "Restart to update". Never installs without a click."""
+        if self.update_ready is not None:
+            self._set_update_status(f"Version {self.update_ready[0].version} is ready to install.")
+            return
+        if self._update_worker is not None:
+            return
+        self._set_update_status("Checking for updates...")
+
+        def work(progress):
+            try:
+                found = updates.check()
+            finally:
+                updates.mark_checked()
+            if found is None:
+                return None
+            progress(f"Downloading Sonic DNA {found.version}...")
+            return found, updates.download(found)
+
+        def done(result):
+            self._update_worker = None
+            if result is None:
+                self._set_update_status(f"You have the latest version ({engine.VERSION}).")
+                return
+            self.update_ready = result
+            version = result[0].version
+            self._set_update_status(f"Version {version} is downloaded and checked.")
+            self.btn_update.setText(f"Restart to update to {version}" if sys.platform == "win32"
+                                    else f"Install update {version}")
+            self.btn_update.show()
+
+        def failed(msg: str):
+            self._update_worker = None
+            self._set_update_status(f"Update check failed: {msg}" if manual else "")
+
+        if self.synchronous:
+            try:
+                result = work(lambda m: None)
+            except Exception as e:  # noqa: BLE001
+                failed(str(e))
+                return
+            done(result)
+            return
+        w = Worker(work, self)
+        w.progress.connect(self._set_update_status)
+        w.succeeded.connect(done)
+        w.failed.connect(failed)
+        w.finished.connect(w.deleteLater)
+        self._update_worker = w
+        w.start()
+
+    def install_update(self) -> None:
+        if self.update_ready is None:
+            return
+        update, installer = self.update_ready
+        if not updates.can_install(installer):
+            self.show_report(f"This copy of Sonic DNA can't install updates itself.\n\n"
+                             f"The verified installer for {update.version} is here:\n{installer}")
+            return
+        try:
+            updates.install_and_restart(installer)
+        except updates.UpdateError as e:
+            self.show_report(str(e))
+            return
+        QApplication.instance().quit()
+
     def open_settings(self) -> AppearanceDialog:
         dlg = AppearanceDialog(self.skin_id, self.text_scale, self.expanded, self.reduce_motion,
-                               self.founder_number is not None, self)
+                               self.founder_number is not None, self,
+                               auto_update=updates.auto_check_enabled(), update_status=self.update_status_text)
+        self._settings_dialog = dlg
+        dlg.finished.connect(lambda _r: setattr(self, "_settings_dialog", None))
+        dlg.auto_update_chosen.connect(updates.set_auto_check_enabled)
+        dlg.check_updates.connect(lambda: self.check_for_updates(manual=True))
         dlg.set_skin(self.skin)
         if not self.synchronous:
             style_title_bar(dlg, self.skin)
