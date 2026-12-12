@@ -109,6 +109,29 @@ def _local_time(utc_text: str | None) -> str:
         return utc_text
 
 
+def style_title_bar(widget: QWidget, skin: skins.Skin) -> bool:
+    """Windows: dark/light title bar to match the skin (Windows 10 20H1+), and on Windows 11 the
+    caption takes the skin's base colour. No-op elsewhere; never raises."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        hwnd = int(widget.winId())
+        dwm = ctypes.windll.dwmapi
+        dark = ctypes.c_int(0 if skin.light else 1)
+        ok = dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark)) == 0  # IMMERSIVE_DARK_MODE
+        if not ok:  # Windows 10 before 20H1 used attribute 19
+            ok = dwm.DwmSetWindowAttribute(hwnd, 19, ctypes.byref(dark), ctypes.sizeof(dark)) == 0
+        c = QColor(skin.base)
+        for attr, value in ((35, c), (36, QColor(skin.text))):  # CAPTION_COLOR, TEXT_COLOR (Windows 11 only)
+            colorref = ctypes.c_uint(value.red() | (value.green() << 8) | (value.blue() << 16))
+            dwm.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(colorref), ctypes.sizeof(colorref))
+        return ok
+    except Exception:  # noqa: BLE001 (cosmetic only)
+        return False
+
+
 def _rgba(hex_colour: str, alpha: float) -> str:
     c = QColor(hex_colour)
     return f"rgba({c.red()}, {c.green()}, {c.blue()}, {alpha})"
@@ -699,13 +722,18 @@ class MainWindow(QMainWindow):
         self.helix.set_colours(s.gradient, None if s.light else s.c2)
         self._paint_icons()
         self.card.shimmer.set_active(s.founders and not self.reduce_motion and not self.synchronous)
+        if not self.synchronous:
+            style_title_bar(self, s)
         self.refresh()
 
     def open_settings(self) -> AppearanceDialog:
         dlg = AppearanceDialog(self.skin_id, self.text_scale, self.expanded, self.reduce_motion,
                                self.founder_number is not None, self)
         dlg.set_skin(self.skin)
-        dlg.skin_chosen.connect(lambda sid: (self.set_skin(sid), dlg.set_skin(self.skin)))
+        if not self.synchronous:
+            style_title_bar(dlg, self.skin)
+        dlg.skin_chosen.connect(lambda sid: (self.set_skin(sid), dlg.set_skin(self.skin),
+                                             None if self.synchronous else style_title_bar(dlg, self.skin)))
         dlg.scale_chosen.connect(self.set_text_scale)
         dlg.expanded_chosen.connect(lambda on: self.set_expanded(on))
         dlg.motion_chosen.connect(self.set_reduce_motion)

@@ -136,3 +136,12 @@ def test_skins_text_size_and_filters(qapp, project, tmp_path):
     assert w.table.isRowHidden(0)
     w2 = MainWindow(store, synchronous=True)
     assert w2.text_scale == 1.5 and w2.skin_id == skins.PUBLIC[-1]
+
+
+def test_title_bar_styling_never_raises(qapp, tmp_path):
+    from desktop import skins
+    from desktop.window import style_title_bar
+
+    w = MainWindow(Store(tmp_path / "h.json"), synchronous=True)
+    for sid in ("02", "10"):
+        assert style_title_bar(w, skins.SKINS[sid]) in (True, False)
