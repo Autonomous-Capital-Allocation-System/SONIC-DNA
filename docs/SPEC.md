@@ -51,6 +51,13 @@ the proofs still work.
    ACAS signing pipeline, licensing/update feed only if it becomes paid.
 3. **Plugin (VST3/AU, JUCE):** a "Stamp this bounce" button. Port the logic to C++ (SHA-256 + a small
    .ots writer + HTTPS to the calendars). Python stays the reference implementation and test oracle.
+   STARTED 2026-12-11 (0.2.0-beta.1, `plugin/`): zero-latency, bit-exact pass-through effect. "Arm"
+   records what plays through it (lock-free FIFO to a writer thread) to a 32-bit float WAV in
+   `Documents/Sonic DNA/Bounces/<label>-<YYYYMMDD-HHMMSS>.wav`; "Stamp this bounce" finishes the file
+   and stamps it; "Stamp a file..." stamps an exported bounce. Receipts and proofs are byte-for-byte
+   the engine's format (checked against Python-generated vectors and by verifying C++ stamps with the
+   Python engine). CI builds the Windows VST3 and the macOS VST3 + AU (universal) as zips.
+   Next: owner DAW test, signing, an installer, and letting the app pick up plugin receipts by itself.
 4. **Optional paid tier later:** a hosted vault for receipts, PDF certificates, team/collaborator
    records, and an ACAS-run calendar. This is where ACAS tokens/credits could plug in, if ever.
 

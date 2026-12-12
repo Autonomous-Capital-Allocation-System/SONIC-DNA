@@ -38,3 +38,12 @@ def test_output_check_rejects_shipped_source(tmp_path):
     assert verify_build_output.verify(out) == []
     (out / "sonicdna.py").write_text("source leak")
     assert verify_build_output.verify(out)
+
+
+def test_plugin_version_matches_the_engine():
+    import sonicdna
+    cmake = (ROOT / "plugin" / "CMakeLists.txt").read_text()
+    full = re.search(r'set\(SONICDNA_VERSION_STRING "([^"]+)"\)', cmake).group(1)
+    numeric = re.search(r"project\(SonicDNAPlugin VERSION ([0-9.]+)", cmake).group(1)
+    assert full == sonicdna.VERSION
+    assert numeric == full.split("-")[0]

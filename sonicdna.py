@@ -36,7 +36,7 @@ from opentimestamps.core.op import OpAppend, OpSHA256
 from opentimestamps.core.serialize import StreamDeserializationContext, StreamSerializationContext
 from opentimestamps.core.timestamp import DetachedTimestampFile, Timestamp
 
-VERSION = "0.1.0-beta.3"
+VERSION = "0.2.0-beta.1"
 FORMAT = "sonicdna-manifest/1"
 USER_AGENT = f"sonicdna/{VERSION}"
 RECEIPT_SUFFIX = ".sonicdna.json"

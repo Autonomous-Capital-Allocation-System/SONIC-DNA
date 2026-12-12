@@ -11,6 +11,10 @@ Sonic DNA lite: Bitcoin-timestamped proof of creation for musicians (OpenTimesta
 - `.venv\Scripts\python -m pytest -q` before every commit. Tests must stay offline (fake calendar).
 - Installers are built by CI only, never locally (same routine as SURFACE). Not set up yet.
 - Spec, roadmap and open owner questions: `docs/SPEC.md`.
+- `plugin/` = JUCE 8.0.15 VST3/AU ("Stamp this bounce"). Build only under `E:\build\sonicdna-plugin`
+  with `-- -m:1 -p:CL_MPCount=2`. Its receipts must stay byte-compatible with the engine: after any
+  engine format change run `plugin/tests/make_vectors.py`, rebuild, rerun `sonicdna_plugin_tests`.
+  Version lives in `sonicdna.py`, `scripts/installer_windows.iss` and `plugin/CMakeLists.txt` (tested).
 
 ## Discord build loop
 This repo posts to **#software** (Discord build loop; kit rules imported below).
